@@ -662,6 +662,11 @@ function ensureVk() {
       await loadScriptOnce("assets/js/vk/reels-ae-typography.js");
       await loadScriptOnce("assets/js/vk/advent-player.js");
       vkState.bridge = await import("./assets/js/vk/vk-kernel-bridge.js");
+      if (document.fonts?.load) {
+        for (const fam of ["Nunito", "BeVietnamPro-Bold", "Merriweather", "Bad Script", "Lobster", "Roboto Condensed", "Montserrat"]) {
+          document.fonts.load(`700 40px '${fam}'`).then(() => redrawDrawnCanvases()).catch(() => {});
+        }
+      }
       redrawDrawnCanvases();
     })().catch((e) => { vkState.failed = true; console.warn("VideoKit 内核加载失败，预览回退近似渲染", e); });
   }
@@ -743,17 +748,20 @@ function setCanvasStageBg(canvas, entry) {
 }
 
 function drawPreview(canvas, entry, now) {
-  const W = 360, H = 640;
+  const W = canvas.dataset.detail ? 540 : 360, H = canvas.dataset.detail ? 960 : 640;
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
   ensureVk();
   ensureVkStyle(entry);
   setCanvasStageBg(canvas, entry);
   if (drawVkPreview(canvas, entry, now)) { canvas.dataset.drawn = "1"; return; }
   const ctx = canvas.getContext("2d");
+  ctx.save();
+  ctx.scale(W / 360, H / 640);
   ctx.drawImage(previewBackground(canvas, entry), 0, 0);
   const t = REDUCED_MOTION ? null : now;
   if (entry.pv && entry.pv.scroll) drawScrollFrame(ctx, entry, t);
   else drawSubtitleFrame(ctx, entry, t);
+  ctx.restore();
   canvas.dataset.drawn = "1";
 }
 
@@ -1051,7 +1059,7 @@ async function openDetail(entry) {
   } else if (media.poster) {
     preview = `<div class="detail-preview"><img src="${esc(mediaUrl(media.poster))}" alt="${esc(entry.t)}"></div>`;
   } else if (entry.pv) {
-    preview = `<div class="detail-preview"><span class="badge badge-r">${esc(STAGE_DEFS[stageFor(entry)].label)}</span><canvas id="detail-canvas" data-id="${esc(entry.id)}"></canvas></div>`;
+    preview = `<div class="detail-preview"><span class="badge badge-r">${esc(STAGE_DEFS[stageFor(entry)].label)}</span><canvas id="detail-canvas" data-detail="1" data-id="${esc(entry.id)}"></canvas></div>`;
   } else {
     preview = `<div class="detail-preview"><div class="text-thumb">
       <div class="icon">${CAT_ICON[entry.c] || "✦"}</div>

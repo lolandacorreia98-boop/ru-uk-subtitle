@@ -84,3 +84,7 @@
 @font-face{font-family:'Yaung Chi Myanmar Bold';src:url('../../media/fonts/YaungChiMyanmar-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
 @font-face{font-family:'Yeseva One';src:url('../../media/fonts/YesevaOne-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
 @font-face{font-family:'YoeYar-One Bold';src:url('../../media/fonts/YoeYar-One Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+/* 原站渲染脚本内部字体名别名（Carol/Ten faces 用 -Bold 后缀名） */
+@font-face{font-family:'BeVietnamPro-Bold';src:url('../../media/fonts/BeVietnamPro-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Lora-Bold';src:url('../../media/fonts/Lora-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Montserrat-Bold';src:url('../../media/fonts/Montserrat-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
