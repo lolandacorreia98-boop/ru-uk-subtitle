@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>俄乌字幕站 · 俄语/乌克兰语字幕与元素资源库</title>
+<meta name="description" content="动态字幕、滚动覆层、粒子特效、动画元素、动态边框、音乐与写词母版资源库，面向俄语与乌克兰语短视频创作。">
+<link rel="stylesheet" href="assets/css/fonts.css">
+<link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">俄乌</div>
+    <div>
+      <h1>俄乌字幕站</h1>
+      <p>俄语 / 乌克兰语字幕 · 覆层 · 元素资源库</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <div class="sample-toggle" role="group" aria-label="预览示例文案语言">
+      <span>预览文案</span>
+      <button id="sample-ru" class="on" type="button">Русский</button>
+      <button id="sample-uk" type="button">Українська</button>
+    </div>
+    <div class="total-badge"><strong id="total-count">—</strong><span>条预设</span></div>
+    <button id="combo-open" class="combo-open" type="button" aria-haspopup="dialog">
+      组合单<span class="combo-count" id="combo-count">0</span>
+    </button>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="sidebar">
+    <nav id="cat-nav" aria-label="分类导航"></nav>
+    <div class="side-note">
+      <h2>说明</h2>
+      <p>默认「俄乌版」：俄语/乌克兰语字幕与覆层 + 通用类（粒子、小元素、边框、音乐、节奏、写词母版，通用类不分语言）。切到 vi/my/tl 可看对应语言的原版字幕覆层，通用类始终保留。</p>
+      <p>元素类卡片悬停即可播放透明通道 WebM 预览，点击卡片查看完整参数。</p>
+      <p>点卡片上的「加入组合」把字幕、覆层、元素、音乐等拼成一张组合单，可复制清单或导出 JSON 发给 Muse 执行；组合保存在本机浏览器，刷新不丢。</p>
+    </div>
+  </aside>
+
+  <main class="main">
+    <section class="toolbar">
+      <div class="search-box">
+        <input id="search" type="search" placeholder="搜索标题 / 编号 / 关键词，如 S-001、烫金、粒子…" autocomplete="off">
+      </div>
+      <div class="lang-filter" id="lang-filter" role="group" aria-label="语言筛选">
+        <button type="button" data-lang="ruuk" class="on">俄乌版</button>
+        <button type="button" data-lang="ru">俄语</button>
+        <button type="button" data-lang="uk">乌克兰语</button>
+        <button type="button" data-lang="generic">通用元素</button>
+        <button type="button" data-lang="all">全部语言</button>
+        <button type="button" data-lang="vi">越南语 vi</button>
+        <button type="button" data-lang="my">缅甸语 my</button>
+        <button type="button" data-lang="tl">菲律宾语 tl</button>
+      </div>
+      <label class="sort-box">排序
+        <select id="sort">
+          <option value="default">默认</option>
+          <option value="latest">最新（编号大→小）</option>
+          <option value="id">编号（小→大）</option>
+          <option value="hot">最多调用</option>
+        </select>
+      </label>
+    </section>
+
+    <p class="result-line" id="result-line">加载中…</p>
+    <section class="grid" id="grid" aria-live="polite"></section>
+    <div class="load-more-wrap">
+      <button id="load-more" type="button" hidden>加载更多</button>
+      <p id="end-line" hidden>已经到底了</p>
+    </div>
+  </main>
+</div>
+
+<footer class="footer">
+  <p>俄乌字幕站 · 字幕覆层含俄语/乌克兰语版与 vi/my/tl 原版，通用元素不分语言；来源编号见每条预设详情。</p>
+</footer>
+
+<!-- 组合单抽屉 -->
+<div class="drawer-backdrop" id="combo-backdrop" hidden></div>
+<aside class="combo-drawer" id="combo-drawer" role="dialog" aria-modal="true"
+       aria-labelledby="combo-title" hidden>
+  <div class="combo-head">
+    <div>
+      <h2 id="combo-title">组合单</h2>
+      <p>字幕 / 覆层 / 边框 / 音乐 / 节奏 / 写词母版单选（新选替换旧选）；粒子/元素可多选。</p>
+    </div>
+    <button class="modal-close" id="combo-close" type="button" aria-label="关闭组合单">×</button>
+  </div>
+  <div class="combo-slots" id="combo-slots"></div>
+  <div class="combo-summary-wrap">
+    <h3>组合清单预览</h3>
+    <pre id="combo-summary">尚未选择任何预设。</pre>
+  </div>
+  <div class="combo-actions">
+    <button type="button" class="primary" id="combo-copy">复制组合清单</button>
+    <button type="button" id="combo-export">导出组合 JSON</button>
+    <button type="button" class="danger" id="combo-clear">清空</button>
+  </div>
+</aside>
+
+<div class="modal-backdrop" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <button class="modal-close" id="modal-close" type="button" aria-label="关闭">×</button>
+    <div class="modal-body" id="modal-body"></div>
+  </div>
+</div>
+
+<script src="assets/js/config.js"></script>
+<script src="assets/js/webm-map.js"></script>
+<script src="assets/js/app.js"></script>
+</body>
+</html>

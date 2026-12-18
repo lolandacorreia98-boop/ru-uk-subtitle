@@ -1,0 +1,31 @@
+/* 库内支持西里尔字母的字体（fontTools 实测 30 个），浏览器按需加载 */
+@font-face{font-family:'Arimo';src:url('../../media/fonts/Arimo-Bold.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Bad Script';src:url('../../media/fonts/BadScript-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Cormorant Garamond';src:url('../../media/fonts/CormorantGaramond-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Fira Sans';src:url('../../media/fonts/FiraSans-Bold.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Great Vibes';src:url('../../media/fonts/GreatVibes-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Inter';src:url('../../media/fonts/Inter-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Lato';src:url('../../media/fonts/Lato-Bold.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'LiberationSans';src:url('../../media/fonts/LiberationSans-Bold.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Lobster';src:url('../../media/fonts/Lobster-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Manrope';src:url('../../media/fonts/Manrope-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Merriweather';src:url('../../media/fonts/Merriweather-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Montserrat';src:url('../../media/fonts/Montserrat-Bold.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Noto Sans';src:url('../../media/fonts/NotoSans-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Noto Serif';src:url('../../media/fonts/NotoSerif-VariableFont_wdth,wght.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Nunito';src:url('../../media/fonts/Nunito-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Open Sans';src:url('../../media/fonts/OpenSans-Bold.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Pacifico';src:url('../../media/fonts/Pacifico-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Playfair Display';src:url('../../media/fonts/PlayfairDisplay-VariableFont_wght.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Prata';src:url('../../media/fonts/Prata-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Raleway';src:url('../../media/fonts/Raleway-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Roboto';src:url('../../media/fonts/Roboto-Bold.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Roboto Condensed';src:url('../../media/fonts/RobotoCondensed-VariableFont-wght.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Roboto Slab';src:url('../../media/fonts/RobotoSlab-VariableFont-wght.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'SN Pro';src:url('../../media/fonts/SNPro-VariableFont_wght.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Source Serif 4 Variable';src:url('../../media/fonts/SourceSerif4Variable-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'SourceCodeVF';src:url('../../media/fonts/SourceCodeVF-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'SourceSans3VF';src:url('../../media/fonts/SourceSans3VF-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'TikTok Sans';src:url('../../media/fonts/TikTokSans-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'UniBurma';src:url('../../media/fonts/UniBurma.ttf') format('truetype');font-display:swap}
+@font-face{font-family:'Yeseva One';src:url('../../media/fonts/YesevaOne-Regular.ttf') format('truetype');font-display:swap}

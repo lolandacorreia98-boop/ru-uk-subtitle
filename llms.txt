@@ -1,0 +1,31 @@
+# 俄乌字幕站 · 公开调用规范（GitHub 静态版，给 Muse / AI 与任何调用方）
+
+俄语/乌克兰语字幕、滚动覆层、粒子特效、动画小元素、动态边框、音乐、
+节奏特效与写词母版资源库，共 5,252 条。全部公开只读、无需鉴权。
+把 <BASE> 换成本站地址（如 https://<账号>.github.io/<仓库>/），
+<REPO> 换成 <账号>/<仓库>。
+
+## 编号体系
+- S-* 动态字幕，O-* 滚动覆层，E-* 粒子/动画小元素/动态边框，
+  M-* 音乐，R-* 节奏特效，P-* 写词母版。
+- 字幕/覆层带语言后缀：-ru 俄语、-uk 乌克兰语、-vi、-my（如 S-001-ru）。
+
+## 静态接口（全部 GET）
+1. 全量索引：GET <BASE>/data/index.json
+   { total, categories, language_counts, items:[{id,t,c,k,lang,shard,src,desc,poster?,webm?}] }
+   按 category/lang/关键词在调用方本地筛选。
+2. 完整参数分片：GET <BASE>/data/details/{shard}
+   shard 名见索引条目；分片内按 id 取该条完整参数（style/字体/颜色/版式/来源）。
+3. 媒体：
+   - 海报 GET <BASE>/media/posters/{文件名}.webp
+   - 字体 GET <BASE>/media/fonts/{文件名}.ttf（俄乌出片选支持西里尔的字体，
+     俄乌版预设已换好）
+   - 透明动画 WebM 在 GitHub Releases（单 Release 上限 1000 个附件，故分两个）：
+     文件名→Release 对照表 GET <BASE>/webm-manifest.json，
+     直链 https://github.com/<REPO>/releases/download/{media-webm-1|media-webm-2}/{文件名}.webm
+     VP9 Alpha；ffmpeg 合成时 -c:v libvpx-vp9 须写在 -i 之前以保留 Alpha。
+
+## 组合单格式 ru-uk-combo/v1
+网页端「加入组合」导出 JSON：slots 含 subtitle/overlay/elements(≤20)/
+border/music/rhythm/prompt，每项含 id/title/category/language。
+拿到编号后查索引定 shard，再拉分片取完整参数与媒体文件名即可合成。

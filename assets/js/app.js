@@ -1,0 +1,823 @@
+"use strict";
+/* 俄乌字幕站前端（自写，无框架、无构建）
+   媒体路径：索引里存的是相对资源库的路径（media/...），
+   本地预览时站点与 resource-library 同在 workspace 下，故前缀 ../resource-library/。
+   部署时把 media/ 放到站点根目录，并把 MEDIA_BASE 改为 "./"（见 README）。
+
+   语言口径（实查数据后定）：
+   - 语言类 = 动态字幕 / 滚动字幕覆层，按条目 languages 判断（vi/my/tl/ru/uk）。
+   - 通用类 = 粒子特效 / 动画小元素 / 动态边框 / 音乐 / 节奏特效 / 写词母版。
+     这类条目现数据里 languages 带 vi/my（来源站标记），但内容不分语言，
+     一律视为通用；languages 为空的条目也视为通用。
+   - 筛选「俄乌版/俄语/乌克兰语/vi/my/tl」= 该语言的语言类条目 + 全部通用类
+     （拼组合时元素音乐始终可用）；「通用元素」只看通用类；「全部语言」不筛。 */
+const MEDIA_BASE = "./";
+const GITHUB_REPO = window.GITHUB_REPO || "OWNER/REPO";
+const PAGE_SIZE = 60;
+const ELEMENT_CATS = ["粒子特效", "动画小元素", "动态边框"];
+const LANGUAGE_CATS = ["动态字幕", "滚动字幕覆层"];
+const GENERIC_CATS = ["粒子特效", "动画小元素", "动态边框", "音乐", "节奏特效", "写词母版"];
+const SAMPLES = {
+  ru: ["Господи, храни", "мою семью,", "даруй ей мир. Аминь!"],
+  uk: ["Господи, бережи", "мою сім'ю,", "даруй їй мир. Амінь!"],
+};
+const LANG_LABEL = {
+  vi: "vi 越南语", my: "my 缅甸语", tl: "tl 菲律宾语",
+  ru: "ru 俄语", uk: "uk 乌克兰语", generic: "通用",
+};
+const LANG_MODE_LABEL = {
+  ruuk: "俄乌版（含通用元素）", ru: "俄语（含通用元素）", uk: "乌克兰语（含通用元素）",
+  generic: "通用元素", all: "全部语言",
+  vi: "越南语 vi（含通用元素）", my: "缅甸语 my（含通用元素）", tl: "菲律宾语 tl（含通用元素）",
+};
+const SITE_LABEL = { vn: "越南站", mm: "缅甸站", ph: "菲律宾站", ru: "俄语版", uk: "乌克兰语版" };
+const CAT_ICON = { "音乐": "♪", "节奏特效": "◉", "写词母版": "✎" };
+const CAT_KIND = {
+  "动态字幕": "subtitle", "滚动字幕覆层": "overlay", "粒子特效": "particle",
+  "动画小元素": "element", "动态边框": "border", "音乐": "music",
+  "节奏特效": "rhythm", "写词母版": "prompt",
+};
+
+/* ---------- 组合单槽位 ----------
+   单选槽位（字幕/覆层/边框/音乐/节奏/写词母版）：新选替换旧选；
+   多选槽位（粒子/元素）：可叠加多个，上限 20 条。 */
+const SLOT_DEFS = [
+  { key: "subtitle", label: "字幕", mode: "single", cats: ["动态字幕"] },
+  { key: "overlay", label: "覆层", mode: "single", cats: ["滚动字幕覆层"] },
+  { key: "elements", label: "粒子/元素", mode: "multi", max: 20, cats: ["粒子特效", "动画小元素"] },
+  { key: "border", label: "边框", mode: "single", cats: ["动态边框"] },
+  { key: "music", label: "音乐", mode: "single", cats: ["音乐"] },
+  { key: "rhythm", label: "节奏", mode: "single", cats: ["节奏特效"] },
+  { key: "prompt", label: "写词母版", mode: "single", cats: ["写词母版"] },
+];
+const COMBO_STORAGE_KEY = "ru-uk-combo-v1";
+
+function entryLangs(entry) {
+  const raw = entry.lang || entry.languages || [];
+  return (Array.isArray(raw) ? raw : [raw]).map((l) => String(l).toLowerCase()).filter(Boolean);
+}
+function isGeneric(entry) {
+  return GENERIC_CATS.includes(entry.c || entry.category) || entryLangs(entry).length === 0;
+}
+function langMatch(entry, mode) {
+  if (!mode || mode === "all") return true;
+  if (mode === "generic") return isGeneric(entry);
+  if (isGeneric(entry)) return true;
+  const langs = entryLangs(entry);
+  if (mode === "ruuk") return langs.includes("ru") || langs.includes("uk");
+  return langs.includes(mode);
+}
+function primaryLanguage(entry) {
+  if (GENERIC_CATS.includes(entry.c || entry.category)) return "generic";
+  const langs = entryLangs(entry);
+  for (const l of ["ru", "uk", "tl", "vi", "my"]) if (langs.includes(l)) return l;
+  return langs[0] || "generic";
+}
+function slotForEntry(entry) {
+  const cat = entry.c || entry.category || "";
+  return SLOT_DEFS.find((s) => s.cats.includes(cat)) || SLOT_DEFS[2]; // 未知分类归粒子/元素
+}
+function snapshotFromEntry(entry) {
+  const snap = {
+    id: entry.id,
+    title: entry.t || entry.title || entry.id,
+    category: entry.c || entry.category || "",
+    language: primaryLanguage(entry),
+    languages: entryLangs(entry),
+    kind: entry.k || entry.kind || CAT_KIND[entry.c || entry.category] || "other",
+  };
+  if (entry.poster) snap.poster = entry.poster;
+  return snap;
+}
+function createEmptyCombo() {
+  const slots = {};
+  for (const s of SLOT_DEFS) slots[s.key] = [];
+  return { version: 1, slots, updated_at: null };
+}
+function normalizeCombo(raw) {
+  const combo = createEmptyCombo();
+  if (!raw || typeof raw !== "object" || !raw.slots) return combo;
+  for (const def of SLOT_DEFS) {
+    const list = Array.isArray(raw.slots[def.key]) ? raw.slots[def.key] : [];
+    const seen = new Set();
+    for (const it of list) {
+      if (!it || !it.id || seen.has(it.id)) continue;
+      seen.add(it.id);
+      combo.slots[def.key].push({
+        id: String(it.id), title: String(it.title || it.id),
+        category: String(it.category || ""), language: String(it.language || "generic"),
+        languages: Array.isArray(it.languages) ? it.languages.map(String) : [],
+        kind: String(it.kind || "other"),
+        ...(it.poster ? { poster: String(it.poster) } : {}),
+      });
+      if (def.mode === "single") break;
+      if (def.max && combo.slots[def.key].length >= def.max) break;
+    }
+  }
+  combo.updated_at = raw.updated_at || null;
+  return combo;
+}
+function comboTotal(combo) {
+  return SLOT_DEFS.reduce((n, s) => n + (combo.slots[s.key] || []).length, 0);
+}
+function comboFind(combo, id) {
+  for (const def of SLOT_DEFS) {
+    const idx = (combo.slots[def.key] || []).findIndex((it) => it.id === id);
+    if (idx >= 0) return { def, idx, item: combo.slots[def.key][idx] };
+  }
+  return null;
+}
+/* 加入组合：单选槽位替换旧选，多选叠加。返回 {status, slot, replaced?} */
+function addToCombo(combo, entry) {
+  const snap = entry.title && entry.category ? { ...entry } : snapshotFromEntry(entry);
+  const def = slotForEntry({ c: snap.category });
+  const list = combo.slots[def.key];
+  if (list.some((it) => it.id === snap.id)) return { status: "exists", slot: def };
+  let replaced = null;
+  if (def.mode === "single" && list.length) replaced = list[0];
+  if (def.mode === "multi" && def.max && list.length >= def.max) return { status: "full", slot: def };
+  combo.slots[def.key] = def.mode === "single" ? [snap] : [...list, snap];
+  combo.updated_at = new Date().toISOString();
+  return { status: replaced ? "replaced" : "added", slot: def, replaced };
+}
+function removeFromCombo(combo, id) {
+  const found = comboFind(combo, id);
+  if (!found) return null;
+  combo.slots[found.def.key].splice(found.idx, 1);
+  combo.updated_at = new Date().toISOString();
+  return found;
+}
+function comboChainText(combo) {
+  const parts = [];
+  for (const def of SLOT_DEFS) {
+    const list = combo.slots[def.key] || [];
+    if (!list.length) continue;
+    parts.push(`${def.label} ` + list.map((it) => `${it.id}《${it.title}》`).join("、"));
+  }
+  return parts.join(" + ");
+}
+function comboCopyText(combo) {
+  if (!comboTotal(combo)) return "";
+  const lines = ["组合单（俄乌字幕站）", comboChainText(combo), "", "明细："];
+  for (const def of SLOT_DEFS) {
+    for (const it of combo.slots[def.key] || []) {
+      lines.push(`- ${def.label}：${it.id}《${it.title}》`
+        + `（${it.category} · ${LANG_LABEL[it.language] || it.language}）`);
+    }
+  }
+  return lines.join("\n");
+}
+function buildComboExport(combo, now) {
+  const slots = {};
+  for (const def of SLOT_DEFS) {
+    slots[def.key] = {
+      label: def.label,
+      mode: def.mode,
+      items: (combo.slots[def.key] || []).map((it) => ({
+        id: it.id, title: it.title, category: it.category,
+        language: it.language, languages: it.languages || [], kind: it.kind || "other",
+      })),
+    };
+  }
+  return {
+    schema: "ru-uk-combo/v1",
+    site: "俄乌字幕站",
+    generated_at: (now instanceof Date ? now : new Date()).toISOString(),
+    total: comboTotal(combo),
+    summary: comboChainText(combo),
+    slots,
+  };
+}
+
+/* ---------- 页面状态 ---------- */
+const state = {
+  items: [], byId: new Map(), categories: [], catOrder: new Map(),
+  cat: "", query: "", lang: "ruuk", sort: "default", sample: "ru",
+  filtered: [], shown: 0, combo: createEmptyCombo(),
+};
+const shardCache = new Map();
+const $ = (s) => document.querySelector(s);
+
+function mediaUrl(path) {
+  if (path && path.includes("media/webm/")) {
+    const name = path.split("/").pop();
+    const tag = (window.WEBM_RELEASE || {})[name] || "media-webm-1";
+    return `https://github.com/${GITHUB_REPO}/releases/download/${tag}/${encodeURIComponent(name)}`;
+  }
+  return MEDIA_BASE + path;
+}
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function toast(msg) {
+  const el = document.createElement("div");
+  el.className = "toast"; el.textContent = msg;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 2400);
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* 非安全上下文走兜底 */ }
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  ta.remove();
+  return ok;
+}
+function downloadBlob(blob, filename) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* ---------- canvas 字幕预览（懒绘制，滚到附近才画） ---------- */
+function hashHue(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+  return h % 360;
+}
+function sampleLangFor(entry) {
+  const langs = entryLangs(entry);
+  if (langs.includes("uk") && !langs.includes("ru")) return "uk";
+  if (langs.includes("ru") && !langs.includes("uk")) return "ru";
+  return state.sample;
+}
+function drawPreview(canvas, entry) {
+  const pv = entry.pv || {};
+  const W = 360, H = 640;
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  const hue = hashHue(entry.id);
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, `hsl(${hue} 42% 20%)`);
+  grad.addColorStop(0.55, `hsl(${(hue + 40) % 360} 48% 13%)`);
+  grad.addColorStop(1, `hsl(${hue} 55% 8%)`);
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+  for (const [x, y, r] of [[90, 150, 150], [280, 240, 120], [180, 90, 90]]) {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, "hsla(42 90% 65% / .28)");
+    g.addColorStop(1, "hsla(42 90% 65% / 0)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+  const lines = SAMPLES[sampleLangFor(entry)].map((s) => (pv.upper ? s.toUpperCase() : s));
+  const fontSize = Math.max(21, Math.min(52, (pv.size || 84) * 0.36));
+  const family = pv.cyr && pv.font
+    ? `'${pv.font}', 'Segoe UI', sans-serif`
+    : "'Segoe UI', 'Noto Sans', sans-serif";
+  ctx.font = `${pv.italic ? "italic " : ""}${pv.bold ? "700" : "400"} ${fontSize}px ${family}`;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const lineH = fontSize * 1.32;
+  const cy = H * Math.min(0.82, Math.max(0.3, pv.posy || 0.62));
+  const totalH = lineH * lines.length;
+  const maxW = Math.max(...lines.map((l) => ctx.measureText(l).width));
+  if (pv.box) {
+    const padX = 22, padY = 16;
+    const bw = Math.min(W - 24, maxW + padX * 2), bh = totalH + padY * 2;
+    ctx.save();
+    ctx.globalAlpha = pv.boxop != null ? Math.max(0.25, pv.boxop / 255) : 0.9;
+    ctx.fillStyle = pv.box;
+    ctx.beginPath();
+    ctx.roundRect((W - bw) / 2, cy - bh / 2, bw, bh, 14);
+    ctx.fill(); ctx.restore();
+  }
+  lines.forEach((line, i) => {
+    const y = cy - totalH / 2 + lineH * (i + 0.5);
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,.55)"; ctx.shadowBlur = 8; ctx.shadowOffsetY = 2;
+    if (pv.outline && pv.ow) {
+      ctx.lineWidth = Math.max(2, pv.ow * 0.9);
+      ctx.strokeStyle = pv.outline; ctx.lineJoin = "round";
+      ctx.strokeText(line, W / 2, y);
+    }
+    ctx.fillStyle = i === 0 && pv.hl ? pv.hl : (pv.color || "#fff");
+    ctx.fillText(line, W / 2, y);
+    ctx.restore();
+  });
+  ctx.fillStyle = "rgba(255,255,255,.5)";
+  ctx.font = "12px sans-serif";
+  ctx.fillText(pv.font ? pv.font + (pv.cyr ? "" : "（西里尔回退系统字体）") : "", W / 2, H - 22);
+  canvas.dataset.drawn = "1";
+}
+const canvasObserver = typeof IntersectionObserver !== "undefined"
+  ? new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        if (!en.isIntersecting) continue;
+        canvasObserver.unobserve(en.target);
+        const entry = state.byId.get(en.target.dataset.preview);
+        if (entry && !en.target.dataset.drawn) drawPreview(en.target, entry);
+      }
+    }, { rootMargin: "500px" })
+  : null;
+function observeCanvases(root) {
+  root.querySelectorAll("canvas[data-preview]:not([data-drawn])").forEach((cv) => {
+    if (canvasObserver) canvasObserver.observe(cv);
+    else { const e = state.byId.get(cv.dataset.preview); if (e) drawPreview(cv, e); }
+  });
+}
+function redrawDrawnCanvases() {
+  document.querySelectorAll("canvas[data-preview][data-drawn]").forEach((cv) => {
+    const entry = state.byId.get(cv.dataset.preview);
+    if (entry) drawPreview(cv, entry);
+  });
+  const detailCv = $("#detail-canvas");
+  if (detailCv && detailCv.dataset.id) {
+    const entry = state.byId.get(detailCv.dataset.id);
+    if (entry) drawPreview(detailCv, entry);
+  }
+}
+
+/* ---------- 列表 ---------- */
+function langScore(it) { // 默认排序：同分类内俄乌版优先，其次通用，其余语言靠后
+  const langs = entryLangs(it);
+  if (!isGeneric(it) && (langs.includes("ru") || langs.includes("uk"))) return 0;
+  if (isGeneric(it)) return 1;
+  return 2;
+}
+function compareId(a, b) {
+  return a._prefix.localeCompare(b._prefix) || a._n - b._n
+    || a._suffix.localeCompare(b._suffix) || a.id.localeCompare(b.id);
+}
+function applyFilters() {
+  const q = state.query.trim().toLowerCase();
+  const base = state.items.filter((it) =>
+    langMatch(it, state.lang) && (!q || it._q.includes(q)));
+  // 分类条数随语言/搜索筛选更新（不含当前分类本身，便于横向比较）
+  const counts = new Map();
+  for (const it of base) counts.set(it.c, (counts.get(it.c) || 0) + 1);
+  renderCatNav(base.length, counts);
+
+  let list = state.cat ? base.filter((it) => it.c === state.cat) : [...base];
+  if (state.sort === "latest") list.sort((a, b) => b._n - a._n || compareId(a, b));
+  else if (state.sort === "id") list.sort(compareId);
+  else if (state.sort === "hot") list.sort((a, b) => (b.dl || 0) - (a.dl || 0) || a._i - b._i);
+  else list.sort((a, b) =>
+    (state.catOrder.get(a.c) ?? 99) - (state.catOrder.get(b.c) ?? 99)
+    || langScore(a) - langScore(b) || a._i - b._i);
+  state.filtered = list;
+  state.shown = 0;
+  $("#grid").innerHTML = "";
+  renderMore();
+  $("#result-line").innerHTML =
+    `${esc(state.cat || "全部")} · ${esc(LANG_MODE_LABEL[state.lang] || state.lang)}`
+    + ` · 共 <strong>${list.length.toLocaleString()}</strong> 条`
+    + (q ? ` · 搜索「${esc(state.query.trim())}」` : "");
+}
+function renderCatNav(total, counts) {
+  const nav = $("#cat-nav");
+  nav.innerHTML =
+    `<button type="button" data-cat="" class="${state.cat ? "" : "on"}">全部`
+    + `<span class="cnt">${total.toLocaleString()}</span></button>`
+    + state.categories.map((c) =>
+      `<button type="button" data-cat="${esc(c.name)}" class="${state.cat === c.name ? "on" : ""}">`
+      + `${esc(c.name)}<span class="cnt">${(counts.get(c.name) || 0).toLocaleString()}</span></button>`).join("");
+}
+function renderLangCounts() {
+  document.querySelectorAll("#lang-filter button[data-lang]").forEach((btn) => {
+    const n = state.items.reduce((acc, it) => acc + (langMatch(it, btn.dataset.lang) ? 1 : 0), 0);
+    btn.querySelector(".cnt")?.remove();
+    const span = document.createElement("span");
+    span.className = "cnt"; span.textContent = n.toLocaleString();
+    btn.appendChild(span);
+  });
+}
+
+function cardHtml(it) {
+  const isElement = ELEMENT_CATS.includes(it.c);
+  let thumb;
+  if (it.poster) {
+    thumb = `<div class="thumb${isElement ? " checker" : ""}">
+      <span class="badge">${esc(it.c)}</span>
+      <img loading="lazy" src="${esc(mediaUrl(it.poster))}" alt="${esc(it.t)}">
+      ${it.webm ? `<video muted loop playsinline preload="none" data-src="${esc(mediaUrl(it.webm))}"></video>
+      <button class="play-btn" type="button" title="播放/暂停预览" aria-label="播放预览">▶</button>` : ""}
+    </div>`;
+  } else if (it.pv) {
+    thumb = `<div class="thumb"><span class="badge">${esc(it.c)}${it.pv.scroll ? " · 滚动" : ""}</span>
+      <canvas data-preview="${esc(it.id)}"></canvas></div>`;
+  } else {
+    thumb = `<div class="thumb"><span class="badge">${esc(it.c)}</span>
+      <div class="text-thumb"><div class="icon">${CAT_ICON[it.c] || "✦"}</div>
+      <div class="desc">${esc(it.desc || it.t)}</div></div></div>`;
+  }
+  const langTags = isGeneric(it)
+    ? `<span class="tag-generic">通用</span>`
+    : entryLangs(it).map((l) =>
+        `<span class="${l === "ru" || l === "uk" ? "tag-ruuk" : ""}">${esc(LANG_LABEL[l] || l)}</span>`).join("");
+  const srcTags = (it.src || []).map((s) => `<span>${esc(SITE_LABEL[s] || s)}</span>`).join("");
+  const inCombo = !!comboFind(state.combo, it.id);
+  return `<article class="card" data-id="${esc(it.id)}" tabindex="0" role="button"
+      aria-label="${esc(it.id)} ${esc(it.t)}">
+    ${thumb}
+    <div class="card-meta">
+      <div class="id">${esc(it.id)}</div>
+      <div class="title">${esc(it.t)}</div>
+      <div class="tags">${langTags}${srcTags}</div>
+      <button type="button" class="add-combo-btn${inCombo ? " in-combo" : ""}" data-add="${esc(it.id)}">
+        ${inCombo ? "✓ 已加入组合" : "＋ 加入组合"}</button>
+    </div></article>`;
+}
+
+function renderMore() {
+  const grid = $("#grid");
+  if (!state.filtered.length) {
+    let hint = "换个关键词或分类试试。";
+    if ((state.lang === "ru" || state.lang === "uk" || state.lang === "ruuk")
+        && LANGUAGE_CATS.includes(state.cat)) {
+      hint = "该分类暂无俄乌版预设（ru/uk 正在补充），可切到「全部语言」看 vi/my/tl 原版样式，预览文案已是俄乌示例。";
+    } else if (state.lang === "generic" && LANGUAGE_CATS.includes(state.cat)) {
+      hint = "字幕/覆层是语言类，不在「通用元素」里；通用类为粒子、小元素、边框、音乐、节奏、写词母版。";
+    } else if (state.lang === "tl" && LANGUAGE_CATS.includes(state.cat)) {
+      hint = "该分类暂无菲律宾语（tl）预设，可切到「全部语言」看看。";
+    }
+    grid.innerHTML = `<div class="empty">没有符合条件的预设。<br>${hint}</div>`;
+    $("#load-more").hidden = true; $("#end-line").hidden = true;
+    return;
+  }
+  const next = state.filtered.slice(state.shown, state.shown + PAGE_SIZE);
+  grid.insertAdjacentHTML("beforeend", next.map(cardHtml).join(""));
+  observeCanvases(grid);
+  state.shown += next.length;
+  $("#load-more").hidden = state.shown >= state.filtered.length;
+  $("#end-line").hidden = state.shown < state.filtered.length;
+}
+
+/* ---------- 组合单 UI ---------- */
+function loadCombo() {
+  try {
+    const raw = localStorage.getItem(COMBO_STORAGE_KEY);
+    state.combo = normalizeCombo(raw ? JSON.parse(raw) : null);
+  } catch { state.combo = createEmptyCombo(); }
+}
+function saveCombo() {
+  try { localStorage.setItem(COMBO_STORAGE_KEY, JSON.stringify(state.combo)); } catch { /* 忽略 */ }
+}
+function syncComboButtons() {
+  document.querySelectorAll("[data-add]").forEach((btn) => {
+    const inCombo = !!comboFind(state.combo, btn.dataset.add);
+    btn.classList.toggle("in-combo", inCombo);
+    btn.textContent = inCombo ? "✓ 已加入组合" : "＋ 加入组合";
+  });
+  const detailBtn = $("#detail-add-combo");
+  if (detailBtn) {
+    const inCombo = !!comboFind(state.combo, detailBtn.dataset.add);
+    detailBtn.classList.toggle("in-combo", inCombo);
+    detailBtn.textContent = inCombo ? "✓ 已加入组合（点击移出）" : "＋ 加入组合";
+  }
+}
+function renderCombo() {
+  const total = comboTotal(state.combo);
+  $("#combo-count").textContent = total;
+  $("#combo-slots").innerHTML = SLOT_DEFS.map((def) => {
+    const list = state.combo.slots[def.key] || [];
+    const items = list.length ? list.map((it) => `
+      <div class="combo-item" data-open="${esc(it.id)}" title="点击查看详情">
+        ${it.poster
+          ? `<img loading="lazy" src="${esc(mediaUrl(it.poster))}" alt="">`
+          : `<div class="combo-thumb-icon">${CAT_ICON[it.category] || "✦"}</div>`}
+        <div class="combo-item-meta">
+          <div class="id">${esc(it.id)}</div>
+          <div class="title">${esc(it.title)}</div>
+          <div class="sub">${esc(it.category)} · ${esc(LANG_LABEL[it.language] || it.language)}</div>
+        </div>
+        <button type="button" class="combo-remove" data-remove="${esc(it.id)}"
+          aria-label="移出 ${esc(it.id)}">×</button>
+      </div>`).join("")
+      : `<p class="combo-empty">未选</p>`;
+    return `<section class="combo-slot">
+      <h3>${esc(def.label)}<span class="slot-mode">${def.mode === "multi" ? `可多选（${list.length}/${def.max}）` : "单选"}</span></h3>
+      ${items}</section>`;
+  }).join("");
+  $("#combo-summary").textContent = total ? comboCopyText(state.combo) : "尚未选择任何预设。";
+  syncComboButtons();
+}
+function toggleCombo(entry) {
+  const existing = comboFind(state.combo, entry.id);
+  if (existing) {
+    removeFromCombo(state.combo, entry.id);
+    saveCombo(); renderCombo();
+    toast(`已移出组合：${entry.id}`);
+    return;
+  }
+  const res = addToCombo(state.combo, entry);
+  if (res.status === "full") { toast(`「${res.slot.label}」最多选 ${res.slot.max} 条`); return; }
+  saveCombo(); renderCombo();
+  toast(res.status === "replaced"
+    ? `${res.slot.label}已替换：${res.replaced.id} → ${entry.id}（组合共 ${comboTotal(state.combo)} 条）`
+    : `已加入组合：${res.slot.label} ${entry.id}（共 ${comboTotal(state.combo)} 条）`);
+}
+function openCombo() {
+  $("#combo-backdrop").hidden = false;
+  $("#combo-drawer").hidden = false;
+  document.body.style.overflow = "hidden";
+  $("#combo-close").focus();
+}
+function closeCombo() {
+  $("#combo-backdrop").hidden = true;
+  $("#combo-drawer").hidden = true;
+  if ($("#modal").hidden) document.body.style.overflow = "";
+}
+
+/* ---------- 详情 ---------- */
+async function loadDetail(entry) {
+  if (!shardCache.has(entry.shard)) {
+    const res = await fetch(`data/details/${entry.shard}`);
+    if (!res.ok) throw new Error("详情分片加载失败: " + entry.shard);
+    shardCache.set(entry.shard, await res.json());
+  }
+  return shardCache.get(entry.shard)[entry.id];
+}
+function flatten(obj, prefix, rows) {
+  if (rows.length >= 140) return;
+  if (obj && typeof obj === "object") {
+    if (Array.isArray(obj)) {
+      if (obj.length && typeof obj[0] !== "object") {
+        rows.push([prefix, obj.join(", ")]);
+      } else {
+        obj.slice(0, 6).forEach((v, i) => flatten(v, `${prefix}[${i}]`, rows));
+        if (obj.length > 6) rows.push([prefix, `… 共 ${obj.length} 项，见完整 JSON`]);
+      }
+    } else {
+      for (const [k, v] of Object.entries(obj)) {
+        flatten(v, prefix ? `${prefix}.${k}` : k, rows);
+        if (rows.length >= 140) return;
+      }
+    }
+  } else if (obj !== null && obj !== undefined && obj !== "") {
+    rows.push([prefix, String(obj)]);
+  }
+}
+async function openDetail(entry) {
+  const modal = $("#modal"), body = $("#modal-body");
+  modal.hidden = false;
+  document.body.style.overflow = "hidden";
+  body.innerHTML = `<p style="color:var(--muted)">加载 ${esc(entry.id)} 参数中…</p>`;
+  let detail;
+  try { detail = await loadDetail(entry); }
+  catch (e) { body.innerHTML = `<p>${esc(e.message)}</p>`; return; }
+  if (!detail) { body.innerHTML = "<p>未找到该预设详情。</p>"; return; }
+
+  const media = detail.media || {};
+  const isElement = ELEMENT_CATS.includes(entry.c);
+  let preview;
+  if (media.webm) {
+    preview = `<div class="detail-preview${isElement ? " checker" : ""}">
+      <video src="${esc(mediaUrl(media.webm))}" autoplay muted loop playsinline controls></video></div>`;
+  } else if (media.poster) {
+    preview = `<div class="detail-preview"><img src="${esc(mediaUrl(media.poster))}" alt="${esc(entry.t)}"></div>`;
+  } else if (entry.pv) {
+    preview = `<div class="detail-preview"><canvas id="detail-canvas" data-id="${esc(entry.id)}"></canvas></div>`;
+  } else {
+    preview = `<div class="detail-preview"><div class="text-thumb">
+      <div class="icon">${CAT_ICON[entry.c] || "✦"}</div>
+      <div class="desc">${esc(entry.desc || entry.t)}</div></div></div>`;
+  }
+  const sources = (detail.sources || []).map((s) =>
+    `${SITE_LABEL[s.site] || s.site} ${s.id}`).join(" · ");
+  const rows = [];
+  flatten(detail.style || detail.params || {}, "", rows);
+  const table = rows.map(([k, v]) =>
+    `<tr><th>${esc(k)}</th><td>${esc(v.length > 220 ? v.slice(0, 220) + "…" : v)}</td></tr>`).join("");
+  const jsonText = JSON.stringify(detail, null, 2);
+  const fontNote = entry.pv
+    ? (entry.pv.cyr ? `字体 ${entry.pv.font} 支持西里尔，预览为原字体`
+                    : `原字体 ${entry.pv.font || "—"} 不支持西里尔，预览回退系统字体，正式渲染请换西里尔字体`)
+    : "";
+  const langText = isGeneric(entry)
+    ? "通用（不分语言）"
+    : (entryLangs(entry).map((l) => LANG_LABEL[l] || l).join("、") || "未标注");
+  const slot = slotForEntry(entry);
+
+  body.innerHTML = `
+    ${preview}
+    <div class="detail-info">
+      <h2 id="modal-title">${esc(entry.id)} · ${esc(entry.t)}</h2>
+      <p class="sub">分类：${esc(entry.c)}（组合槽位：${esc(slot.label)}${slot.mode === "multi" ? "，可多选" : "，单选"}）　语言：${esc(langText)}<br>
+      来源：${esc(sources)}${fontNote ? "<br>" + esc(fontNote) : ""}</p>
+      <div class="detail-actions">
+        <button type="button" class="primary" id="detail-add-combo" data-add="${esc(entry.id)}">＋ 加入组合</button>
+        <button type="button" id="copy-json">复制参数 JSON</button>
+        <button type="button" id="dl-json">下载预设 JSON</button>
+        ${media.webm ? `<a href="${esc(mediaUrl(media.webm))}" download>下载 WebM</a>` : ""}
+        ${media.poster ? `<a href="${esc(mediaUrl(media.poster))}" download>下载海报</a>` : ""}
+      </div>
+      <table class="param-table">${table}</table>
+      <details class="json-view"><summary>完整 JSON</summary><pre>${esc(jsonText)}</pre></details>
+    </div>`;
+  const cv = $("#detail-canvas");
+  if (cv) drawPreview(cv, entry);
+  syncComboButtons();
+  $("#detail-add-combo").addEventListener("click", () => toggleCombo(entry));
+  $("#copy-json").addEventListener("click", async () => {
+    toast(await copyText(jsonText) ? "参数 JSON 已复制" : "复制失败，请展开完整 JSON 手动复制");
+  });
+  $("#dl-json").addEventListener("click", () => {
+    downloadBlob(new Blob([jsonText], { type: "application/json" }), `${entry.id}.json`);
+  });
+}
+function closeDetail() {
+  $("#modal").hidden = true;
+  if ($("#combo-drawer").hidden) document.body.style.overflow = "";
+  $("#modal-body").innerHTML = "";
+}
+
+/* ---------- 事件 ---------- */
+function bindEvents() {
+  const grid = $("#grid");
+  grid.addEventListener("click", (e) => {
+    const addBtn = e.target.closest("[data-add]");
+    if (addBtn) {
+      e.stopPropagation();
+      const entry = state.byId.get(addBtn.dataset.add);
+      if (entry) toggleCombo(entry);
+      return;
+    }
+    const playBtn = e.target.closest(".play-btn");
+    if (playBtn) {
+      e.stopPropagation();
+      const thumb = playBtn.closest(".thumb");
+      const video = thumb.querySelector("video");
+      if (video) toggleVideo(thumb, video, playBtn);
+      return;
+    }
+    const card = e.target.closest(".card");
+    if (card) {
+      const entry = state.byId.get(card.dataset.id);
+      if (entry) openDetail(entry);
+    }
+  });
+  grid.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.target.closest("button, a")) return;
+    const card = e.target.closest(".card");
+    if (card) {
+      const entry = state.byId.get(card.dataset.id);
+      if (entry) openDetail(entry);
+    }
+  });
+  grid.addEventListener("mouseover", (e) => {
+    const thumb = e.target.closest(".thumb");
+    if (!thumb || thumb.dataset.hoverPlay) return;
+    const video = thumb.querySelector("video");
+    if (!video) return;
+    thumb.dataset.hoverPlay = "1";
+    if (!video.src) video.src = video.dataset.src;
+    thumb.classList.add("playing");
+    video.play().catch(() => {});
+  });
+  grid.addEventListener("mouseout", (e) => {
+    const thumb = e.target.closest(".thumb");
+    if (!thumb || thumb.contains(e.relatedTarget)) return;
+    const video = thumb.querySelector("video");
+    if (video && !thumb.dataset.pinned) {
+      video.pause(); thumb.classList.remove("playing");
+      delete thumb.dataset.hoverPlay;
+    }
+  });
+
+  let searchTimer;
+  $("#search").addEventListener("input", (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { state.query = e.target.value; applyFilters(); }, 150);
+  });
+  $("#lang-filter").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-lang]");
+    if (!btn) return;
+    state.lang = btn.dataset.lang;
+    document.querySelectorAll("#lang-filter button").forEach((b) =>
+      b.classList.toggle("on", b === btn));
+    applyFilters();
+  });
+  $("#sort").addEventListener("change", (e) => { state.sort = e.target.value; applyFilters(); });
+  $("#load-more").addEventListener("click", renderMore);
+  new IntersectionObserver((entries) => {
+    if (entries[0].isIntersecting && state.shown < state.filtered.length) renderMore();
+  }, { rootMargin: "600px" }).observe($("#load-more"));
+
+  for (const lang of ["ru", "uk"]) {
+    $(`#sample-${lang}`).addEventListener("click", () => {
+      state.sample = lang;
+      $("#sample-ru").classList.toggle("on", lang === "ru");
+      $("#sample-uk").classList.toggle("on", lang === "uk");
+      redrawDrawnCanvases();
+    });
+  }
+  $("#modal-close").addEventListener("click", closeDetail);
+  $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeDetail(); });
+
+  /* 组合单 */
+  $("#combo-open").addEventListener("click", openCombo);
+  $("#combo-close").addEventListener("click", closeCombo);
+  $("#combo-backdrop").addEventListener("click", closeCombo);
+  $("#combo-slots").addEventListener("click", (e) => {
+    const removeBtn = e.target.closest("[data-remove]");
+    if (removeBtn) {
+      const removed = removeFromCombo(state.combo, removeBtn.dataset.remove);
+      saveCombo(); renderCombo();
+      if (removed) toast(`已移出组合：${removed.item.id}`);
+      return;
+    }
+    const item = e.target.closest("[data-open]");
+    if (item) {
+      const entry = state.byId.get(item.dataset.open);
+      if (entry) { closeCombo(); openDetail(entry); }
+      else toast("该条目不在当前索引中（数据可能已更新）");
+    }
+  });
+  $("#combo-copy").addEventListener("click", async () => {
+    if (!comboTotal(state.combo)) { toast("组合单是空的，先加入几条预设"); return; }
+    toast(await copyText(comboCopyText(state.combo))
+      ? "组合清单已复制，可直接发给 Muse" : "复制失败，请手动复制下方清单");
+  });
+  $("#combo-export").addEventListener("click", () => {
+    if (!comboTotal(state.combo)) { toast("组合单是空的，先加入几条预设"); return; }
+    const now = new Date();
+    const stamp = now.toISOString().slice(0, 19).replace(/[-:T]/g, "");
+    downloadBlob(
+      new Blob([JSON.stringify(buildComboExport(state.combo, now), null, 2)],
+        { type: "application/json" }),
+      `组合单-${stamp}.json`);
+    toast("组合 JSON 已导出");
+  });
+  $("#combo-clear").addEventListener("click", () => {
+    if (!comboTotal(state.combo)) { toast("组合单已经是空的"); return; }
+    if (!confirm("确定清空组合单吗？")) return;
+    state.combo = createEmptyCombo();
+    saveCombo(); renderCombo();
+    toast("组合单已清空");
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (!$("#combo-drawer").hidden) closeCombo();
+    else if (!$("#modal").hidden) closeDetail();
+  });
+}
+function toggleVideo(thumb, video, btn) {
+  if (!video.src) video.src = video.dataset.src;
+  if (video.paused) {
+    thumb.classList.add("playing"); thumb.dataset.pinned = "1";
+    video.play().catch(() => {}); btn.textContent = "❚❚";
+  } else {
+    video.pause(); thumb.classList.remove("playing");
+    delete thumb.dataset.pinned; btn.textContent = "▶";
+  }
+}
+
+/* ---------- 启动 ---------- */
+async function init() {
+  loadCombo();
+  bindEvents();
+  renderCombo();
+  const res = await fetch("data/index.json");
+  if (!res.ok) throw new Error("索引加载失败");
+  const data = await res.json();
+  state.items = data.items || [];
+  state.categories = data.categories || [];
+  state.catOrder = new Map(state.categories.map((c, i) => [c.name, i]));
+  state.items.forEach((it, i) => {
+    it.lang = entryLangs(it);
+    it.src = Array.isArray(it.src) ? it.src : [];
+    it._i = i;
+    const m = String(it.id).match(/^([A-Za-z]+-?)(\d+)(.*)$/);
+    it._prefix = m ? m[1] : String(it.id);
+    it._n = m ? parseInt(m[2], 10) : 0;
+    it._suffix = m ? m[3] : "";
+    it._q = `${it.id} ${it.t} ${it.desc || ""} ${it.c} ${it.lang.join(" ")}`.toLowerCase();
+    state.byId.set(it.id, it);
+  });
+  // 组合快照与最新索引对齐（标题/海报可能已更新）；索引里没有的保留原快照
+  for (const def of SLOT_DEFS) {
+    state.combo.slots[def.key] = state.combo.slots[def.key].map((snap) => {
+      const entry = state.byId.get(snap.id);
+      return entry ? snapshotFromEntry(entry) : snap;
+    });
+  }
+  saveCombo();
+  $("#total-count").textContent = (data.total ?? state.items.length).toLocaleString();
+  $("#cat-nav").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-cat]");
+    if (!btn) return;
+    state.cat = btn.dataset.cat;
+    applyFilters();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  renderLangCounts();
+  renderCombo();
+  applyFilters();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(redrawDrawnCanvases);
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    SLOT_DEFS, isGeneric, langMatch, primaryLanguage, slotForEntry,
+    snapshotFromEntry, createEmptyCombo, normalizeCombo, comboTotal, comboFind,
+    addToCombo, removeFromCombo, comboChainText, comboCopyText, buildComboExport,
+  };
+}
+if (typeof document !== "undefined") {
+  init().catch((e) => {
+    $("#result-line").textContent = "加载失败：" + e.message + "（请通过 start.sh 启动本地服务，不要直接双击打开文件）";
+  });
+}
