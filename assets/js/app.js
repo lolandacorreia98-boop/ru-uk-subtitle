@@ -18,8 +18,8 @@ const ELEMENT_CATS = ["粒子特效", "动画小元素", "动态边框"];
 const LANGUAGE_CATS = ["动态字幕", "滚动字幕覆层"];
 const GENERIC_CATS = ["粒子特效", "动画小元素", "动态边框", "音乐", "节奏特效", "写词母版"];
 const SAMPLES = {
-  ru: ["Господи, храни", "мою семью,", "даруй ей мир. Аминь!"],
-  uk: ["Господи, бережи", "мою сім'ю,", "даруй їй мир. Амінь!"],
+  ru: ["Господи, храни", "мою семью,", "даруй ей мир.", "Аминь!"],
+  uk: ["Господи, бережи", "мою сім'ю,", "даруй їй мир.", "Амінь!"],
 };
 const LANG_LABEL = {
   vi: "vi 越南语", my: "my 缅甸语", tl: "tl 菲律宾语",
@@ -248,32 +248,59 @@ function sampleLangFor(entry) {
 }
 const REDUCED_MOTION = typeof matchMedia !== "undefined"
   && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ---------- 舞台底图（原站实拍照片） ----------
+   参数 stage_bg 已补进索引 pv.stage（photo/photo-dark/photo-light）；
+   无参数的条目按编号哈希轮换三张，并按文字明暗避开撞色底。 */
+const STAGE_DEFS = {
+  "photo": { file: "media/stage/stage-photo.jpg", label: "中调实景", color: "#363636" },
+  "photo-dark": { file: "media/stage/stage-photo-dark.jpg", label: "暖色夜景", color: "#131828" },
+  "photo-light": { file: "media/stage/stage-photo-light.jpg", label: "亮景实拍", color: "#d8d8d8" },
+};
+const stageImages = {};
+for (const [key, def] of Object.entries(STAGE_DEFS)) {
+  const img = new Image();
+  img.onload = () => redrawDrawnCanvases();
+  img.src = MEDIA_BASE + def.file;
+  stageImages[key] = img;
+}
+function colorLuminance(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+  if (!m) return 1;
+  const n = parseInt(m[1], 16);
+  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+}
+function stageFor(entry) {
+  const pv = entry.pv || {};
+  if (pv.stage && STAGE_DEFS[pv.stage]) return pv.stage;
+  const h = hashHue(entry.id) % 10;
+  let stage = h < 5 ? "photo" : h < 8 ? "photo-dark" : "photo-light";
+  const lum = colorLuminance(pv.color);
+  if (lum < 0.35 && stage === "photo-dark") stage = "photo-light";
+  if (lum > 0.8 && stage === "photo-light" && !pv.box) stage = "photo";
+  return stage;
+}
 const bgCache = new WeakMap(); // canvas -> {id, bg} 背景离屏缓存，动画帧只重画文字
 function previewBackground(canvas, entry) {
+  const stage = stageFor(entry);
+  const img = stageImages[stage];
+  const ready = img && img.complete && img.naturalWidth > 0;
   const cached = bgCache.get(canvas);
-  if (cached && cached.id === entry.id) return cached.bg;
-  const pv = entry.pv || {};
+  if (cached && cached.id === entry.id && cached.stage === stage && cached.ready === ready) return cached.bg;
   const W = 360, H = 640;
   const bg = document.createElement("canvas");
   bg.width = W; bg.height = H;
   const ctx = bg.getContext("2d");
-  const hue = hashHue(entry.id);
-  const grad = ctx.createLinearGradient(0, 0, 0, H);
-  grad.addColorStop(0, `hsl(${hue} 42% 20%)`);
-  grad.addColorStop(0.55, `hsl(${(hue + 40) % 360} 48% 13%)`);
-  grad.addColorStop(1, `hsl(${hue} 55% 8%)`);
-  ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
-  for (const [x, y, r] of [[90, 150, 150], [280, 240, 120], [180, 90, 90]]) {
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, "hsla(42 90% 65% / .28)");
-    g.addColorStop(1, "hsla(42 90% 65% / 0)");
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  if (ready) {
+    // 实拍舞台照片 cover 裁切铺满
+    const s = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+    const dw = img.naturalWidth * s, dh = img.naturalHeight * s;
+    ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  } else {
+    ctx.fillStyle = STAGE_DEFS[stage].color;
+    ctx.fillRect(0, 0, W, H);
   }
-  ctx.fillStyle = "rgba(255,255,255,.5)";
-  ctx.font = "12px sans-serif";
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.fillText(pv.font ? pv.font + (pv.cyr ? "" : "（西里尔回退系统字体）") : "", W / 2, H - 22);
-  bgCache.set(canvas, { id: entry.id, bg });
+  bgCache.set(canvas, { id: entry.id, stage, ready, bg });
   return bg;
 }
 function previewFont(pv) {
@@ -384,9 +411,16 @@ function drawSubtitleFrame(ctx, entry, now) {
   const pv = entry.pv || {};
   const W = 360, H = 640;
   const lines = SAMPLES[sampleLangFor(entry)].map((s) => (pv.upper ? s.toUpperCase() : s));
-  const { fontSize, css } = previewFont(pv);
-  ctx.font = css;
+  let { fontSize, css } = previewFont(pv);
   ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  // 自动缩字号：最长行（含放大动画峰值约 1.16 倍）不超出卡片宽
+  ctx.font = css;
+  const rawMaxW = Math.max(...lines.map((l) => ctx.measureText(l).width));
+  if (rawMaxW > 272) {
+    fontSize = Math.max(15, fontSize * 272 / rawMaxW);
+    css = css.replace(/[\d.]+px/, fontSize + "px");
+    ctx.font = css;
+  }
   const lineH = fontSize * 1.34;
   const cy = H * Math.min(0.82, Math.max(0.3, pv.posy || 0.62));
   const totalH = lineH * lines.length;
@@ -524,8 +558,13 @@ function drawScrollFrame(ctx, entry, now) {
   const pv = entry.pv || {};
   const W = 360, H = 640;
   const { fontSize, css } = previewFont(pv);
-  const fs = Math.min(fontSize, 34);
+  let fs = Math.min(fontSize, 34);
   ctx.font = css.replace(`${fontSize}px`, `${fs}px`);
+  const scrollMaxW = Math.max(...SAMPLES[sampleLangFor(entry)].map((l) => ctx.measureText(pv.upper ? l.toUpperCase() : l).width));
+  if (scrollMaxW > 252) {
+    fs = Math.max(14, fs * 252 / scrollMaxW);
+    ctx.font = css.replace(`${fontSize}px`, `${fs}px`);
+  }
   ctx.textAlign = "left"; ctx.textBaseline = "middle";
   const cy = H * Math.min(0.8, Math.max(0.34, pv.posy || 0.6));
   const cardX = 22, cardW = W - 44, cardH = 308;
@@ -676,12 +715,15 @@ function drawVkPreview(canvas, entry, now) {
   try {
     if (style.engine === "advent-1") {
       if (!window.Advent?.draw) return false;
-      window.Advent.draw(canvas, style, sec, lang, { text });
+      window.Advent.draw(canvas, style, sec, lang, { text, scale: 0.92 });
     } else if (entry.k === "overlay" || entry.c === "滚动字幕覆层") {
       vkState.bridge.drawVkOverlayPreviewFrame(canvas, style, { text }, REDUCED_MOTION ? 2.6 : sec, null);
     } else {
       const item = { style, font_family: entry._vkDetail?.font_family || entry.pv?.font };
-      vkState.bridge.drawVkSubtitlePreviewFrame(canvas, getRawStyleParams(item), { text }, sec, REDUCED_MOTION);
+      const raw = { ...getRawStyleParams(item) };
+      // 字号封顶：俄/乌示例最长行在设计宽 1080 内不溢出（含放大动画余量）
+      if (Number(raw.fontsize) > 112) raw.fontsize = 112;
+      vkState.bridge.drawVkSubtitlePreviewFrame(canvas, raw, { text }, sec, REDUCED_MOTION);
     }
     return true;
   } catch (e) {
@@ -690,12 +732,14 @@ function drawVkPreview(canvas, entry, now) {
   }
 }
 function setCanvasStageBg(canvas, entry) {
-  if (canvas.dataset.stageFor === entry.id) return;
-  canvas.dataset.stageFor = entry.id;
-  const hue = hashHue(entry.id);
-  canvas.style.background =
-    `radial-gradient(120% 60% at 50% 18%, hsla(42 90% 65% / .28), transparent 60%),` +
-    `linear-gradient(180deg, hsl(${hue} 42% 20%), hsl(${(hue + 40) % 360} 48% 13%) 55%, hsl(${hue} 55% 8%))`;
+  const stage = stageFor(entry);
+  if (canvas.dataset.stageFor === entry.id + "|" + stage) return;
+  canvas.dataset.stageFor = entry.id + "|" + stage;
+  const def = STAGE_DEFS[stage];
+  canvas.style.backgroundColor = def.color;
+  canvas.style.backgroundImage = `url("${MEDIA_BASE}${def.file}")`;
+  canvas.style.backgroundSize = "cover";
+  canvas.style.backgroundPosition = "center";
 }
 
 function drawPreview(canvas, entry, now) {
@@ -834,6 +878,7 @@ function cardHtml(it) {
     </div>`;
   } else if (it.pv) {
     thumb = `<div class="thumb"><span class="badge">${esc(it.c)}${it.pv.scroll ? " · 滚动" : ""}</span>
+      <span class="badge badge-r">${esc(STAGE_DEFS[stageFor(it)].label)}</span>
       <canvas data-preview="${esc(it.id)}"></canvas></div>`;
   } else {
     thumb = `<div class="thumb"><span class="badge">${esc(it.c)}</span>
@@ -1006,7 +1051,7 @@ async function openDetail(entry) {
   } else if (media.poster) {
     preview = `<div class="detail-preview"><img src="${esc(mediaUrl(media.poster))}" alt="${esc(entry.t)}"></div>`;
   } else if (entry.pv) {
-    preview = `<div class="detail-preview"><canvas id="detail-canvas" data-id="${esc(entry.id)}"></canvas></div>`;
+    preview = `<div class="detail-preview"><span class="badge badge-r">${esc(STAGE_DEFS[stageFor(entry)].label)}</span><canvas id="detail-canvas" data-id="${esc(entry.id)}"></canvas></div>`;
   } else {
     preview = `<div class="detail-preview"><div class="text-thumb">
       <div class="icon">${CAT_ICON[entry.c] || "✦"}</div>
