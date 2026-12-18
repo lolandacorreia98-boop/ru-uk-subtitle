@@ -1,31 +1,86 @@
-/* 库内支持西里尔字母的字体（fontTools 实测 30 个），浏览器按需加载 */
-@font-face{font-family:'Arimo';src:url('../../media/fonts/Arimo-Bold.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Bad Script';src:url('../../media/fonts/BadScript-Regular.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Cormorant Garamond';src:url('../../media/fonts/CormorantGaramond-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Fira Sans';src:url('../../media/fonts/FiraSans-Bold.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Great Vibes';src:url('../../media/fonts/GreatVibes-Regular.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Inter';src:url('../../media/fonts/Inter-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Lato';src:url('../../media/fonts/Lato-Bold.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'LiberationSans';src:url('../../media/fonts/LiberationSans-Bold.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Lobster';src:url('../../media/fonts/Lobster-Regular.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Manrope';src:url('../../media/fonts/Manrope-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Merriweather';src:url('../../media/fonts/Merriweather-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Montserrat';src:url('../../media/fonts/Montserrat-Bold.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Noto Sans';src:url('../../media/fonts/NotoSans-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Noto Serif';src:url('../../media/fonts/NotoSerif-VariableFont_wdth,wght.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Nunito';src:url('../../media/fonts/Nunito-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Open Sans';src:url('../../media/fonts/OpenSans-Bold.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Pacifico';src:url('../../media/fonts/Pacifico-Regular.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Playfair Display';src:url('../../media/fonts/PlayfairDisplay-VariableFont_wght.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Prata';src:url('../../media/fonts/Prata-Regular.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Raleway';src:url('../../media/fonts/Raleway-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Roboto';src:url('../../media/fonts/Roboto-Bold.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Roboto Condensed';src:url('../../media/fonts/RobotoCondensed-VariableFont-wght.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Roboto Slab';src:url('../../media/fonts/RobotoSlab-VariableFont-wght.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'SN Pro';src:url('../../media/fonts/SNPro-VariableFont_wght.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Source Serif 4 Variable';src:url('../../media/fonts/SourceSerif4Variable-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'SourceCodeVF';src:url('../../media/fonts/SourceCodeVF-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'SourceSans3VF';src:url('../../media/fonts/SourceSans3VF-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'TikTok Sans';src:url('../../media/fonts/TikTokSans-VariableFont-wght-Regular.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'UniBurma';src:url('../../media/fonts/UniBurma.ttf') format('truetype');font-display:swap}
-@font-face{font-family:'Yeseva One';src:url('../../media/fonts/YesevaOne-Regular.ttf') format('truetype');font-display:swap}
+/* 库内全部字体族，浏览器按需加载（weight 100 900 覆盖，避免合成粗体） */
+@font-face{font-family:'Alfa Slab One';src:url('../../media/fonts/AlfaSlabOne-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Anton';src:url('../../media/fonts/Anton-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Archivo';src:url('../../media/fonts/Archivo-VariableFont-wght-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Arimo';src:url('../../media/fonts/Arimo-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Bad Script';src:url('../../media/fonts/BadScript-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Barlow Condensed';src:url('../../media/fonts/BarlowCondensed-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Be Vietnam Pro';src:url('../../media/fonts/BeVietnamPro-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Bricolage Grotesque';src:url('../../media/fonts/BricolageGrotesque-VariableFont_opsz,wdth,wght.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Calistoga';src:url('../../media/fonts/Calistoga-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Cormorant Garamond';src:url('../../media/fonts/CormorantGaramond-VariableFont-wght-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Dancing Script';src:url('../../media/fonts/DancingScript-VariableFont_wght.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Fira Sans';src:url('../../media/fonts/FiraSans-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Fjalla One';src:url('../../media/fonts/FjallaOne-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Francois One';src:url('../../media/fonts/FrancoisOne-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Gantgaw';src:url('../../media/fonts/Gantgaw-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Gelasio';src:url('../../media/fonts/Gelasio-VariableFont_wght.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Great Vibes';src:url('../../media/fonts/GreatVibes-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Inter';src:url('../../media/fonts/Inter-VariableFont-wght-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Josefin Sans';src:url('../../media/fonts/JosefinSans-VariableFont-wght-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Lato';src:url('../../media/fonts/Lato-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'League Spartan';src:url('../../media/fonts/LeagueSpartan-VariableFont-wght-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'LiberationSans';src:url('../../media/fonts/LiberationSans-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Lobster';src:url('../../media/fonts/Lobster-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Lora';src:url('../../media/fonts/Lora-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Manrope';src:url('../../media/fonts/Manrope-VariableFont-wght-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Masterpiece Uni Round';src:url('../../media/fonts/MasterpieceUniRound.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Merienda';src:url('../../media/fonts/Merienda-VariableFont_wght.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Merriweather';src:url('../../media/fonts/Merriweather-VariableFont-wght-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Montserrat';src:url('../../media/fonts/Montserrat-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Myanmar Black';src:url('../../media/fonts/MyanmarBlack.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Myanmar GantGaw';src:url('../../media/fonts/MyanmarGantGaw.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Myanmar Khway';src:url('../../media/fonts/MyanmarKhway.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Myanmar Kuttar';src:url('../../media/fonts/MyanmarKuttar.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Myanmar Nayone';src:url('../../media/fonts/MyanmarNayone.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Myanmar Pauklay';src:url('../../media/fonts/MyanmarPauklay.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Myanmar Phetsot';src:url('../../media/fonts/MyanmarPhetsot.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Myanmar Ponenyet';src:url('../../media/fonts/MyanmarPonenyet.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Myanmar Sabae';src:url('../../media/fonts/MyanmarSabae.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Myanmar Sagar';src:url('../../media/fonts/MyanmarSagar.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Myanmar Sans Pro';src:url('../../media/fonts/MyanmarSansPro.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Myanmar Square';src:url('../../media/fonts/MyanmarSquare.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Myanmar Tagu';src:url('../../media/fonts/MyanmarTagu.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Myanmar Text Bold';src:url('../../media/fonts/mmrtextb.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Myanmar Thuriya';src:url('../../media/fonts/MyanmarThuriya.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Myanmar Yinmar';src:url('../../media/fonts/MyanmarYinmar.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Noto Sans';src:url('../../media/fonts/NotoSans-VariableFont-wght-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Noto Sans Myanmar UI';src:url('../../media/fonts/NotoSansMyanmarUI-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Noto Sans Myanmar UI Black';src:url('../../media/fonts/NotoSansMyanmarUI-Black.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Noto Sans Myanmar UI Condensed Bold';src:url('../../media/fonts/NotoSansMyanmarUI-CondensedBold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Noto Sans Myanmar UI Condensed ExtraBold';src:url('../../media/fonts/NotoSansMyanmarUI-CondensedExtraBold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Noto Sans Myanmar UI ExtraBold';src:url('../../media/fonts/NotoSansMyanmarUI-ExtraBold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Noto Sans Myanmar UI SemiCondensed Bold';src:url('../../media/fonts/NotoSansMyanmarUI-SemiCondensedBold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Noto Serif';src:url('../../media/fonts/NotoSerif-VariableFont_wdth,wght.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Noto Serif Myanmar Black';src:url('../../media/fonts/NotoSerifMyanmar-Black.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Noto Serif Myanmar Bold';src:url('../../media/fonts/NotoSerifMyanmar-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Noto Serif Myanmar ExtraBold';src:url('../../media/fonts/NotoSerifMyanmar-ExtraBold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Noto Serif Myanmar SemiCondensed Bold';src:url('../../media/fonts/NotoSerifMyanmar-SemiCondensedBold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Nunito';src:url('../../media/fonts/Nunito-VariableFont-wght-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Open Sans';src:url('../../media/fonts/OpenSans-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Oswald';src:url('../../media/fonts/Oswald-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Pacifico';src:url('../../media/fonts/Pacifico-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Padauk Bold';src:url('../../media/fonts/Padauk-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Padauk Book Bold';src:url('../../media/fonts/PadaukBook-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Playfair Display';src:url('../../media/fonts/PlayfairDisplay-VariableFont_wght.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Playwrite AT';src:url('../../media/fonts/PlaywriteAT-VariableFont_wght.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Prata';src:url('../../media/fonts/Prata-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Pyidaungsu Bold';src:url('../../media/fonts/Pyidaungsu-1.7_Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Quicksand';src:url('../../media/fonts/Quicksand-VariableFont-wght-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Raleway';src:url('../../media/fonts/Raleway-VariableFont-wght-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Road Rage';src:url('../../media/fonts/RoadRage-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Roboto';src:url('../../media/fonts/Roboto-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Roboto Condensed';src:url('../../media/fonts/RobotoCondensed-VariableFont_wght.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Roboto Slab';src:url('../../media/fonts/RobotoSlab-VariableFont_wght.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Rowdies';src:url('../../media/fonts/Rowdies-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'SN Pro';src:url('../../media/fonts/SNPro-VariableFont_wght.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Samsung Myanmar';src:url('../../media/fonts/Samsung Myanmar.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Source Serif 4 Variable';src:url('../../media/fonts/SourceSerif4Variable-VariableFont-wght-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'SourceCodeVF';src:url('../../media/fonts/SourceCodeVF-VariableFont-wght-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'SourceSans3VF';src:url('../../media/fonts/SourceSans3VF-VariableFont-wght-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'TikTok Sans';src:url('../../media/fonts/TikTokSans-VariableFont-wght-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'UniBurma';src:url('../../media/fonts/UniBurma.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'UniBurma FreeHand';src:url('../../media/fonts/UniBurma_FreeHand.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Yaung Chi Myanmar Bold';src:url('../../media/fonts/YaungChiMyanmar-Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Yeseva One';src:url('../../media/fonts/YesevaOne-Regular.ttf') format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'YoeYar-One Bold';src:url('../../media/fonts/YoeYar-One Bold.ttf') format('truetype');font-weight:100 900;font-display:swap}

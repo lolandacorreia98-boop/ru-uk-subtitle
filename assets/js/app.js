@@ -601,9 +601,110 @@ function drawScrollFrame(ctx, entry, now) {
   ctx.restore();
 }
 
+
+/* ---------- 原站 VideoKit 渲染内核（朋友原站脚本，本地整合） ----------
+   字幕/覆层预览改用原站 canvas 渲染：bundle + AE 排版 + bridge + advent。
+   脚本按需懒加载（首张字幕/覆层卡片可见时），加载/详情未就绪时先用近似渲染兜底。
+   示例文案经 adj.text 传入俄/乌祈祷短句；字体走本站 fonts.css，不向外发请求。 */
+const vkState = { loading: null, bridge: null, failed: false };
+function loadScriptOnce(src) {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement("script");
+    el.src = src; el.async = false;
+    el.onload = resolve; el.onerror = () => reject(new Error("脚本加载失败: " + src));
+    document.head.appendChild(el);
+  });
+}
+function ensureVk() {
+  if (vkState.bridge || vkState.failed) return vkState.loading || Promise.resolve();
+  if (!vkState.loading) {
+    vkState.loading = (async () => {
+      await loadScriptOnce("assets/js/vk/vk-kernel.bundle.min.js");
+      await loadScriptOnce("assets/js/vk/reels-ae-typography.js");
+      await loadScriptOnce("assets/js/vk/advent-player.js");
+      vkState.bridge = await import("./assets/js/vk/vk-kernel-bridge.js");
+      redrawDrawnCanvases();
+    })().catch((e) => { vkState.failed = true; console.warn("VideoKit 内核加载失败，预览回退近似渲染", e); });
+  }
+  return vkState.loading;
+}
+function ensureVkStyle(entry) {
+  if (entry._vkStyle !== undefined) return;
+  entry._vkStyle = null; // 加载中
+  loadDetail(entry).then((detail) => {
+    entry._vkDetail = detail || null;
+    entry._vkStyle = detail?.style || false;
+    const fam = entry.pv?.font;
+    if (fam && document.fonts?.load) {
+      document.fonts.load(`700 40px '${fam}'`).then(() => redrawDrawnCanvases()).catch(() => {});
+    }
+    redrawDrawnCanvases();
+  }).catch(() => { entry._vkStyle = false; });
+}
+function getRawStyleParams(item) {
+  const s = item.style || {};
+  if (s.raw_style_params) return s.raw_style_params;
+  const cols = s.colors || {}, typo = s.typography || {}, lay = s.layout || {}, eff = s.effects || {};
+  return {
+    font_family: typo.font_family || item.font_family || "Montserrat",
+    fontsize: Number(typo.fontsize_1080p) || 88,
+    bold: typo.bold !== false, italic: Boolean(typo.italic), uppercase: Boolean(typo.uppercase),
+    color_text: cols.text || "#FFFFFF", color_high: cols.highlight || "#FFD400",
+    color_high_bg: cols.highlight_bg || null,
+    use_stroke: Number(cols.outline_width_px) > 0,
+    border_width: Number(cols.outline_width_px) || 0,
+    color_outline: cols.outline || "#000000",
+    use_box: Boolean(cols.box_bg), color_bg: cols.box_bg || "#181818",
+    opacity_bg: Number(cols.box_opacity_0_255) || 225,
+    box_radius: Number(cols.box_radius_px ?? 14),
+    box_brush_style: cols.box_brush_style || "rect",
+    pos_x: Number(lay.pos_x_norm ?? 0.5), pos_y: Number(lay.pos_y_norm ?? 0.7),
+    anim_in_type: eff.animation || "pop",
+    dynamic_box: Boolean(eff.dynamic_box),
+    extrude_3d_enabled: Boolean(eff.extrude_3d),
+    stroke_expand_enabled: Boolean(eff.stroke_expand),
+    scrolling_mode: Boolean(eff.scrolling_mode),
+    fullpage_typewriter: Boolean(eff.fullpage_typewriter),
+  };
+}
+function drawVkPreview(canvas, entry, now) {
+  const style = entry._vkStyle;
+  if (!vkState.bridge || !style) return false;
+  const lang = sampleLangFor(entry);
+  const text = SAMPLES[lang].join("\n");
+  const sec = REDUCED_MOTION ? 1.62 : now / 1000 + (hashHue(entry.id) % 11) * 0.23;
+  try {
+    if (style.engine === "advent-1") {
+      if (!window.Advent?.draw) return false;
+      window.Advent.draw(canvas, style, sec, lang, { text });
+    } else if (entry.k === "overlay" || entry.c === "滚动字幕覆层") {
+      vkState.bridge.drawVkOverlayPreviewFrame(canvas, style, { text }, REDUCED_MOTION ? 2.6 : sec, null);
+    } else {
+      const item = { style, font_family: entry._vkDetail?.font_family || entry.pv?.font };
+      vkState.bridge.drawVkSubtitlePreviewFrame(canvas, getRawStyleParams(item), { text }, sec, REDUCED_MOTION);
+    }
+    return true;
+  } catch (e) {
+    if (!entry._vkErr) { entry._vkErr = true; console.warn("VideoKit 预览绘制失败，回退近似渲染", entry.id, e); }
+    return false;
+  }
+}
+function setCanvasStageBg(canvas, entry) {
+  if (canvas.dataset.stageFor === entry.id) return;
+  canvas.dataset.stageFor = entry.id;
+  const hue = hashHue(entry.id);
+  canvas.style.background =
+    `radial-gradient(120% 60% at 50% 18%, hsla(42 90% 65% / .28), transparent 60%),` +
+    `linear-gradient(180deg, hsl(${hue} 42% 20%), hsl(${(hue + 40) % 360} 48% 13%) 55%, hsl(${hue} 55% 8%))`;
+}
+
 function drawPreview(canvas, entry, now) {
   const W = 360, H = 640;
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  ensureVk();
+  ensureVkStyle(entry);
+  setCanvasStageBg(canvas, entry);
+  if (drawVkPreview(canvas, entry, now)) { canvas.dataset.drawn = "1"; return; }
   const ctx = canvas.getContext("2d");
   ctx.drawImage(previewBackground(canvas, entry), 0, 0);
   const t = REDUCED_MOTION ? null : now;
