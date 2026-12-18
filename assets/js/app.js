@@ -295,96 +295,308 @@ function strokeFill(ctx, pv, text, x, y, fill) {
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 const clamp01 = (t) => Math.min(1, Math.max(0, t));
 
-/* 动态字幕：3.2 秒循环——逐字淡入上移（行间错峰）→ 停留 → 淡出上移。
-   预设参数无动画字段，用统一样式近似；相位按 id 错开，卡片不同步闪烁。 */
+function hexA(hex, alpha) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+}
+function shade(hex, f) { // f>1 提亮 <1 压暗
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const c = (v) => Math.min(255, Math.round(v * f));
+  return `rgb(${c((n >> 16) & 255)},${c((n >> 8) & 255)},${c(n & 255)})`;
+}
+function rr(ctx, x, y, w, h, r) {
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+/* 背景框/条带：按 box 色+透明度+圆角+brush 样式画，明显可见 */
+function drawBox(ctx, pv, x, y, w, h, alpha) {
+  const brush = pv.brush || "";
+  const op = pv.boxop != null ? Math.max(0.55, pv.boxop / 255) : 0.92;
+  let radius = pv.radius != null ? pv.radius * 0.36 : 14;
+  if (/pill|capsule/.test(brush)) radius = h / 2;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6;
+  if (/parchment|paper|vellum|stationery|letter|kraft|ivory|cream|linen|blush|sage|slate|bookmark/.test(brush)) {
+    const g = ctx.createLinearGradient(x, y, x, y + h);
+    g.addColorStop(0, shade(pv.box, 1.18)); g.addColorStop(1, shade(pv.box, 0.92));
+    ctx.globalAlpha = alpha * Math.max(op, 0.9);
+    ctx.fillStyle = g;
+  } else if (/velvet|silk|cathedral/.test(brush)) {
+    const g = ctx.createLinearGradient(x, y, x + w, y + h);
+    g.addColorStop(0, shade(pv.box, 1.25)); g.addColorStop(0.5, pv.box); g.addColorStop(1, shade(pv.box, 0.7));
+    ctx.globalAlpha = alpha * op;
+    ctx.fillStyle = g;
+  } else {
+    ctx.globalAlpha = alpha * op;
+    ctx.fillStyle = pv.box;
+  }
+  rr(ctx, x, y, w, h, radius); ctx.fill();
+  ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  if (/gold|parchment|velvet|cathedral|bookmark|silk/.test(brush)) {
+    ctx.globalAlpha = alpha * 0.9;
+    ctx.lineWidth = 2; ctx.strokeStyle = pv.hl || "#d4af37";
+    rr(ctx, x + 3, y + 3, w - 6, h - 6, Math.max(4, radius - 3)); ctx.stroke();
+  }
+  if (/bottom_/.test(brush)) {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = pv.hl || "#d4af37";
+    ctx.fillRect(x + 14, y + h - 7, w - 28, 4);
+  }
+  ctx.restore();
+}
+function textShadow(ctx, pv, glowPulse) {
+  if (pv.glow) {
+    ctx.shadowColor = pv.hl || "#ffd400";
+    ctx.shadowBlur = 20 + 10 * (glowPulse || 0);
+    ctx.shadowOffsetY = 0;
+  } else if (pv.shadow) {
+    ctx.shadowColor = hexA(pv.shadow, 0.85);
+    ctx.shadowBlur = Math.min(22, (pv.shb || 8) * 1.1);
+    ctx.shadowOffsetY = 3;
+  } else {
+    ctx.shadowColor = "rgba(0,0,0,.55)"; ctx.shadowBlur = 8; ctx.shadowOffsetY = 2;
+  }
+}
+function fillFor(ctx, pv, base, y, fontSize) {
+  if (pv.grad && pv.grad.length > 1) {
+    const g = ctx.createLinearGradient(0, y - fontSize / 2, 0, y + fontSize / 2);
+    pv.grad.forEach((c, i) => g.addColorStop(i / (pv.grad.length - 1), c));
+    return g;
+  }
+  return base;
+}
+
+/* 动态字幕 v3：按 animation 类型入场 + 卡拉OK逐词高亮推进 + 光标跟随。
+   已念词用 hl 高亮色，当前词 hlbg 胶囊底+放大跳动，光标下划线平滑跟随；
+   背景框按 box/brush 参数，阴影/发光/渐变/描边按参数。 */
 function drawSubtitleFrame(ctx, entry, now) {
   const pv = entry.pv || {};
   const W = 360, H = 640;
   const lines = SAMPLES[sampleLangFor(entry)].map((s) => (pv.upper ? s.toUpperCase() : s));
   const { fontSize, css } = previewFont(pv);
   ctx.font = css;
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  const lineH = fontSize * 1.32;
+  ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  const lineH = fontSize * 1.34;
   const cy = H * Math.min(0.82, Math.max(0.3, pv.posy || 0.62));
   const totalH = lineH * lines.length;
-  const maxW = Math.max(...lines.map((l) => ctx.measureText(l).width));
+  const spaceW = ctx.measureText(" ").width;
+  // 词布局
+  let wordTotal = 0;
+  const layout = lines.map((line, li) => {
+    const words = line.split(" ").filter(Boolean).map((w) => ({ w, width: ctx.measureText(w).width, li }));
+    const lw = words.reduce((a, b) => a + b.width, 0) + spaceW * (words.length - 1);
+    let x = W / 2 - lw / 2;
+    words.forEach((o) => { o.x = x; o.y = cy - totalH / 2 + lineH * (li + 0.5); o.idx = wordTotal++; x += o.width + spaceW; });
+    return { words, lw };
+  });
+  const maxW = Math.max(...layout.map((l) => l.lw));
 
-  const CYCLE = 3200;
-  const phase = now == null ? 0.5
+  const anim = pv.anim || "";
+  const CYCLE = 3600;
+  const phase = now == null ? 0.55
     : (((now + hashHue(entry.id) * 37) % CYCLE) + CYCLE) % CYCLE / CYCLE;
-  const enter = clamp01(phase / 0.28);            // 入场进度
-  const exit = clamp01((phase - 0.82) / 0.18);    // 出场进度
+  const enter = clamp01(phase / 0.22);
+  const exit = clamp01((phase - 0.88) / 0.12);
   const alpha = Math.min(easeOut(enter), 1 - exit);
-  const rise = (1 - easeOut(enter)) * 20 - exit * 14;
-  const scale = 0.96 + 0.04 * easeOut(enter);
+  const sweep = clamp01((phase - 0.12) / 0.66);        // 卡拉OK推进 0..1
+  const activeFloat = sweep * wordTotal;               // 当前词（浮点，光标平滑跟随）
+  const glowPulse = 0.5 + 0.5 * Math.sin(phase * Math.PI * 4);
+
+  let dx = 0, dy = 0, scale = 1;
+  if (/slide_up|char_float/.test(anim)) dy = (1 - easeOut(enter)) * 34 - exit * 16;
+  else if (/slide_down/.test(anim)) dy = -(1 - easeOut(enter)) * 34 + exit * 16;
+  else if (/slide_left|stagger/.test(anim)) dx = (1 - easeOut(enter)) * 60;
+  else if (/slide_right/.test(anim)) dx = -(1 - easeOut(enter)) * 60;
+  else if (/pop|zoom|bounce|elastic|squash|spread|slam/.test(anim)) scale = 0.9 + 0.1 * easeOut(enter);
+  else dy = (1 - easeOut(enter)) * 18 - exit * 12;
+  if (/floating|wave/.test(anim)) dy += Math.sin(phase * Math.PI * 2) * 5;
 
   ctx.save();
-  ctx.translate(W / 2, cy + rise);
+  ctx.translate(W / 2 + dx, cy + dy);
   ctx.scale(scale, scale);
   ctx.translate(-W / 2, -cy);
+  const wipe = /wipe/.test(anim) ? easeOut(enter) : 1;
+  if (wipe < 1) { ctx.beginPath(); ctx.rect(0, 0, W * wipe, H); ctx.clip(); }
+
   if (pv.box) {
-    const padX = 22, padY = 16;
-    const bw = Math.min(W - 24, maxW + padX * 2), bh = totalH + padY * 2;
-    ctx.save();
-    ctx.globalAlpha = alpha * (pv.boxop != null ? Math.max(0.25, pv.boxop / 255) : 0.9);
-    ctx.fillStyle = pv.box;
-    ctx.beginPath();
-    ctx.roundRect((W - bw) / 2, cy - bh / 2, bw, bh, 14);
-    ctx.fill(); ctx.restore();
+    const padX = 24, padY = 18;
+    let bw = Math.min(W - 20, maxW + padX * 2);
+    if (pv.dyn) bw = Math.min(W - 20, 60 + (maxW + padX * 2 - 60) * easeOut(enter));
+    drawBox(ctx, pv, (W - bw) / 2, cy - totalH / 2 - padY, bw, totalH + padY * 2, alpha);
   }
-  const totalChars = lines.reduce((n, l) => n + [...l].length, 0);
-  let charIdx = 0;
-  lines.forEach((line, i) => {
-    const y = cy - totalH / 2 + lineH * (i + 0.5);
-    const fill = i === 0 && pv.hl ? pv.hl : (pv.color || "#fff");
-    const chars = [...line];
-    const widths = chars.map((ch) => ctx.measureText(ch).width);
-    let x = W / 2 - widths.reduce((a, b) => a + b, 0) / 2;
+
+  const typewriter = /typewriter/.test(anim);
+  const totalChars = lines.join(" ").length;
+  const revealed = typewriter ? Math.floor(clamp01((phase - 0.05) / 0.6) * totalChars) : totalChars;
+  let charSeen = 0, cursorPos = null;
+
+  for (const { words } of layout) {
+    for (const o of words) {
+      const isActive = activeFloat >= o.idx && activeFloat < o.idx + 1;
+      const spoken = activeFloat >= o.idx + 1;
+      const wordEnter = /pop|zoom|bounce|elastic|jump|random|focus|stack|kinetic|magnetic|sticker/.test(anim)
+        ? clamp01((sweep * (wordTotal + 1) - o.idx) / 0.7)
+        : clamp01((enter * (wordTotal + 6) - o.idx) / 4);
+      let wa = alpha * (typewriter ? 1 : Math.max(0.25, wordEnter));
+      if (/fade|blur|mist|dissolve/.test(anim)) wa = alpha;
+      const popScale = isActive && pv.karaoke ? 1 + 0.16 * Math.sin(clamp01(activeFloat - o.idx) * Math.PI) : 1;
+      const bob = /wave|floating|bounce|jump/.test(anim) ? Math.sin(phase * Math.PI * 4 + o.idx) * 3 : 0;
+
+      ctx.save();
+      ctx.translate(o.x + o.width / 2, o.y + bob + (1 - easeOut(wordEnter)) * 10);
+      ctx.scale(popScale, popScale);
+      ctx.translate(-(o.x + o.width / 2), -(o.y + bob));
+      // 当前词高亮胶囊底（highlight_bg）
+      if (isActive && pv.hlbg) {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = pv.hlbg;
+        rr(ctx, o.x - 7, o.y - fontSize * 0.62, o.width + 14, fontSize * 1.24, fontSize * 0.32);
+        ctx.fill(); ctx.restore();
+      }
+      textShadow(ctx, pv, glowPulse);
+      ctx.globalAlpha = wa;
+      const base = pv.color || "#fff";
+      let fill = spoken || isActive ? (pv.hl || base) : base;
+      if (isActive && pv.hlbg) fill = base; // 胶囊底上用原文字色，保证对比
+      if (typewriter) {
+        let x = o.x;
+        for (const ch of o.w) {
+          if (charSeen < revealed) strokeFill(ctx, pv, ch, x, o.y, fillFor(ctx, pv, fill, o.y, fontSize));
+          else if (charSeen === revealed) cursorPos = { x, y: o.y };
+          x += ctx.measureText(ch).width;
+          charSeen++;
+        }
+        charSeen++; // 空格
+      } else {
+        if (pv.extr) {
+          ctx.save(); ctx.shadowBlur = 0;
+          for (let d = 4; d >= 1; d--) strokeFill(ctx, pv, o.w, o.x + d, o.y + d, shade(base, 0.45));
+          ctx.restore(); textShadow(ctx, pv, glowPulse); ctx.globalAlpha = wa;
+        }
+        strokeFill(ctx, pv, o.w, o.x, o.y, fillFor(ctx, pv, fill, o.y, fontSize));
+      }
+      ctx.restore();
+    }
+  }
+
+  // 光标跟随：下划线平滑滑到当前词下方（卡拉OK/下划线类效果）
+  if (!typewriter && (pv.karaoke || pv.und || /underline|karaoke|quill|laser/.test(anim))) {
+    const flat = layout.flatMap((l) => l.words);
+    const i0 = Math.min(flat.length - 1, Math.floor(activeFloat));
+    const i1 = Math.min(flat.length - 1, i0 + 1);
+    const f = clamp01(activeFloat - i0);
+    const a = flat[i0], b = flat[i1];
+    const cx = a.x + (b.x - a.x) * f, cw = a.width + (b.width - a.width) * f;
+    const cyy = a.y + (b.y - a.y) * f + fontSize * 0.72;
     ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,.55)"; ctx.shadowBlur = 8; ctx.shadowOffsetY = 2;
-    ctx.textAlign = "left";
-    chars.forEach((ch, j) => {
-      // 逐字出现：每个字在入场窗口内依次淡入并上移到位
-      const cp = clamp01((enter * (totalChars + 10) - charIdx) / 8);
-      ctx.globalAlpha = alpha * cp;
-      strokeFill(ctx, pv, ch, x, y + (1 - easeOut(cp)) * 12, fill);
-      x += widths[j];
-      charIdx++;
-    });
+    ctx.globalAlpha = alpha * (phase > 0.12 && phase < 0.86 ? 1 : 0.35);
+    ctx.fillStyle = pv.hlbg || pv.hl || "#ffd400";
+    ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 10;
+    rr(ctx, cx - 3, cyy, cw + 6, 5, 2.5); ctx.fill();
     ctx.restore();
-  });
+  }
+  // 打字机光标块闪烁
+  if (typewriter && cursorPos && Math.floor(phase * 10) % 2 === 0) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = pv.hl || "#ffd400";
+    ctx.fillRect(cursorPos.x + 2, cursorPos.y - fontSize * 0.55, Math.max(3, fontSize * 0.14), fontSize * 1.1);
+    ctx.restore();
+  }
   ctx.restore();
 }
 
-/* 滚动覆层：整句横向 marquee 无缝循环，底色条带（有 box 参数用其色/透明度）。 */
+/* 滚动覆层 v3：竖向滚屏卡片（原站形态）——背景卡按 box/brush 参数，
+   多行文案向上滚动，边缘羽化，当前行高亮+光标条，打字机类逐字显现带光标。 */
 function drawScrollFrame(ctx, entry, now) {
   const pv = entry.pv || {};
   const W = 360, H = 640;
   const { fontSize, css } = previewFont(pv);
-  ctx.font = css;
+  const fs = Math.min(fontSize, 34);
+  ctx.font = css.replace(`${fontSize}px`, `${fs}px`);
   ctx.textAlign = "left"; ctx.textBaseline = "middle";
-  const cy = H * Math.min(0.82, Math.max(0.3, pv.posy || 0.62));
-  const bandH = fontSize * 1.32 + 30;
+  const cy = H * Math.min(0.8, Math.max(0.34, pv.posy || 0.6));
+  const cardX = 22, cardW = W - 44, cardH = 308;
+  const cardY = cy - cardH / 2;
+  if (pv.box) drawBox(ctx, pv, cardX, cardY, cardW, cardH, 1);
+  else {
+    ctx.save();
+    ctx.fillStyle = "rgba(8,6,16,.34)";
+    rr(ctx, cardX, cardY, cardW, cardH, 16); ctx.fill();
+    ctx.restore();
+  }
+  const baseLines = SAMPLES[sampleLangFor(entry)].map((s) => (pv.upper ? s.toUpperCase() : s));
+  const lines = [...baseLines, ...baseLines, ...baseLines];
+  const lineH = fs * 1.55;
+  const totalH = lineH * baseLines.length;
+  const speed = 26; // px/s 竖向滚动
+  const offset = now == null ? totalH * 0.5
+    : ((now / 1000 * speed + hashHue(entry.id) * 2) % totalH + totalH) % totalH;
+  const arch = pv.arch || "";
   ctx.save();
-  ctx.globalAlpha = pv.boxop != null ? Math.max(0.35, pv.boxop / 255) : 0.88;
-  ctx.fillStyle = pv.box || "rgba(10,8,20,.92)";
-  ctx.fillRect(0, cy - bandH / 2, W, bandH);
-  ctx.restore();
-
-  const sep = "  ✦  ";
-  const text = SAMPLES[sampleLangFor(entry)].join(" ");
-  const shown = pv.upper ? text.toUpperCase() : text;
-  const unit = shown + sep;
-  const unitW = ctx.measureText(unit).width;
-  const speed = 75; // px/s
-  const offset = now == null ? 0
-    : ((now / 1000 * speed + hashHue(entry.id) * 3) % unitW + unitW) % unitW;
-  ctx.save();
-  ctx.beginPath(); ctx.rect(0, cy - bandH / 2, W, bandH); ctx.clip();
-  ctx.shadowColor = "rgba(0,0,0,.55)"; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
-  for (let x = -offset; x < W; x += unitW) {
-    strokeFill(ctx, pv, shown, x, cy, pv.color || "#fff");
-    if (pv.hl) strokeFill(ctx, pv, sep, x + ctx.measureText(shown).width, cy, pv.hl);
+  rr(ctx, cardX + 2, cardY + 2, cardW - 4, cardH - 4, 14); ctx.clip();
+  for (let rep = -1; rep <= 1; rep++) {
+    lines.forEach((line, i) => {
+      const y = cy + (i * lineH - offset) + rep * totalH * 3 - totalH;
+      if (y < cardY - lineH || y > cardY + cardH + lineH) return;
+      const dist = Math.abs(y - cy) / (cardH / 2);
+      const edgeFade = pv.feather ? clamp01(1.15 - dist * 1.15) : clamp01(1.05 - dist);
+      const isActive = Math.abs(y - cy) < lineH / 2;
+      const lw = ctx.measureText(line).width;
+      const x = pv.align === "left" || /left_apple/.test(arch) ? cardX + 34 : W / 2 - lw / 2;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.12, edgeFade);
+      if (isActive && (/capsule|brush_highlighter/.test(arch) || pv.hlbg)) {
+        ctx.fillStyle = pv.hlbg || pv.hl || "#ffd400";
+        rr(ctx, x - 10, y - fs * 0.66, lw + 20, fs * 1.32, fs * 0.4); ctx.fill();
+      }
+      if (isActive) { // 光标条跟随当前行
+        ctx.fillStyle = pv.twact || pv.hl || "#ffd400";
+        ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 10;
+        rr(ctx, cardX + 12, y - fs * 0.6, 5, fs * 1.2, 2.5); ctx.fill();
+        ctx.shadowBlur = 0;
+        if (/laser|underline/.test(arch) || pv.und) {
+          rr(ctx, x - 4, y + fs * 0.72, lw + 8, 4, 2); ctx.fill();
+        }
+      }
+      textShadow(ctx, pv, 0.5);
+      let fill = pv.color || "#fff";
+      if (isActive) fill = pv.twact || pv.hl || fill;
+      if (isActive && (/capsule|brush_highlighter/.test(arch) || pv.hlbg)) fill = pv.color || "#fff";
+      if (pv.tw && isActive) {
+        // 打字机：当前行逐字显现 + 闪烁光标
+        const prog = ((now == null ? 0.6 : (now / 2400) % 1) + 1) % 1;
+        const chars = [...line];
+        const shownN = Math.floor(prog * (chars.length + 4));
+        let cx2 = x;
+        chars.forEach((ch, j) => {
+          ctx.globalAlpha = Math.max(0.12, edgeFade) * (j < shownN ? 1 : 0.28);
+          strokeFill(ctx, pv, ch, cx2, y, fill);
+          cx2 += ctx.measureText(ch).width;
+          if (j === shownN - 1 && pv.twcur && Math.floor((now || 0) / 450) % 2 === 0) {
+            ctx.save(); ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+            ctx.fillStyle = pv.twact || pv.hl || "#ffd400";
+            ctx.fillRect(cx2 + 2, y - fs * 0.55, 3.5, fs * 1.1);
+            ctx.restore();
+          }
+        });
+      } else {
+        strokeFill(ctx, pv, line, x, y, fillFor(ctx, pv, fill, y, fs));
+      }
+      ctx.restore();
+    });
   }
   ctx.restore();
 }
