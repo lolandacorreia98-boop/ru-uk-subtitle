@@ -246,11 +246,17 @@ function sampleLangFor(entry) {
   if (langs.includes("ru") && !langs.includes("uk")) return "ru";
   return state.sample;
 }
-function drawPreview(canvas, entry) {
+const REDUCED_MOTION = typeof matchMedia !== "undefined"
+  && matchMedia("(prefers-reduced-motion: reduce)").matches;
+const bgCache = new WeakMap(); // canvas -> {id, bg} 背景离屏缓存，动画帧只重画文字
+function previewBackground(canvas, entry) {
+  const cached = bgCache.get(canvas);
+  if (cached && cached.id === entry.id) return cached.bg;
   const pv = entry.pv || {};
   const W = 360, H = 640;
-  canvas.width = W; canvas.height = H;
-  const ctx = canvas.getContext("2d");
+  const bg = document.createElement("canvas");
+  bg.width = W; bg.height = H;
+  const ctx = bg.getContext("2d");
   const hue = hashHue(entry.id);
   const grad = ctx.createLinearGradient(0, 0, 0, H);
   grad.addColorStop(0, `hsl(${hue} 42% 20%)`);
@@ -263,71 +269,189 @@ function drawPreview(canvas, entry) {
     g.addColorStop(1, "hsla(42 90% 65% / 0)");
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   }
-  const lines = SAMPLES[sampleLangFor(entry)].map((s) => (pv.upper ? s.toUpperCase() : s));
+  ctx.fillStyle = "rgba(255,255,255,.5)";
+  ctx.font = "12px sans-serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(pv.font ? pv.font + (pv.cyr ? "" : "（西里尔回退系统字体）") : "", W / 2, H - 22);
+  bgCache.set(canvas, { id: entry.id, bg });
+  return bg;
+}
+function previewFont(pv) {
   const fontSize = Math.max(21, Math.min(52, (pv.size || 84) * 0.36));
   const family = pv.cyr && pv.font
     ? `'${pv.font}', 'Segoe UI', sans-serif`
     : "'Segoe UI', 'Noto Sans', sans-serif";
-  ctx.font = `${pv.italic ? "italic " : ""}${pv.bold ? "700" : "400"} ${fontSize}px ${family}`;
+  return { fontSize, css: `${pv.italic ? "italic " : ""}${pv.bold ? "700" : "400"} ${fontSize}px ${family}` };
+}
+function strokeFill(ctx, pv, text, x, y, fill) {
+  if (pv.outline && pv.ow) {
+    ctx.lineWidth = Math.max(2, pv.ow * 0.9);
+    ctx.strokeStyle = pv.outline; ctx.lineJoin = "round";
+    ctx.strokeText(text, x, y);
+  }
+  ctx.fillStyle = fill;
+  ctx.fillText(text, x, y);
+}
+const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+const clamp01 = (t) => Math.min(1, Math.max(0, t));
+
+/* 动态字幕：3.2 秒循环——逐字淡入上移（行间错峰）→ 停留 → 淡出上移。
+   预设参数无动画字段，用统一样式近似；相位按 id 错开，卡片不同步闪烁。 */
+function drawSubtitleFrame(ctx, entry, now) {
+  const pv = entry.pv || {};
+  const W = 360, H = 640;
+  const lines = SAMPLES[sampleLangFor(entry)].map((s) => (pv.upper ? s.toUpperCase() : s));
+  const { fontSize, css } = previewFont(pv);
+  ctx.font = css;
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   const lineH = fontSize * 1.32;
   const cy = H * Math.min(0.82, Math.max(0.3, pv.posy || 0.62));
   const totalH = lineH * lines.length;
   const maxW = Math.max(...lines.map((l) => ctx.measureText(l).width));
+
+  const CYCLE = 3200;
+  const phase = now == null ? 0.5
+    : (((now + hashHue(entry.id) * 37) % CYCLE) + CYCLE) % CYCLE / CYCLE;
+  const enter = clamp01(phase / 0.28);            // 入场进度
+  const exit = clamp01((phase - 0.82) / 0.18);    // 出场进度
+  const alpha = Math.min(easeOut(enter), 1 - exit);
+  const rise = (1 - easeOut(enter)) * 20 - exit * 14;
+  const scale = 0.96 + 0.04 * easeOut(enter);
+
+  ctx.save();
+  ctx.translate(W / 2, cy + rise);
+  ctx.scale(scale, scale);
+  ctx.translate(-W / 2, -cy);
   if (pv.box) {
     const padX = 22, padY = 16;
     const bw = Math.min(W - 24, maxW + padX * 2), bh = totalH + padY * 2;
     ctx.save();
-    ctx.globalAlpha = pv.boxop != null ? Math.max(0.25, pv.boxop / 255) : 0.9;
+    ctx.globalAlpha = alpha * (pv.boxop != null ? Math.max(0.25, pv.boxop / 255) : 0.9);
     ctx.fillStyle = pv.box;
     ctx.beginPath();
     ctx.roundRect((W - bw) / 2, cy - bh / 2, bw, bh, 14);
     ctx.fill(); ctx.restore();
   }
+  const totalChars = lines.reduce((n, l) => n + [...l].length, 0);
+  let charIdx = 0;
   lines.forEach((line, i) => {
     const y = cy - totalH / 2 + lineH * (i + 0.5);
+    const fill = i === 0 && pv.hl ? pv.hl : (pv.color || "#fff");
+    const chars = [...line];
+    const widths = chars.map((ch) => ctx.measureText(ch).width);
+    let x = W / 2 - widths.reduce((a, b) => a + b, 0) / 2;
     ctx.save();
     ctx.shadowColor = "rgba(0,0,0,.55)"; ctx.shadowBlur = 8; ctx.shadowOffsetY = 2;
-    if (pv.outline && pv.ow) {
-      ctx.lineWidth = Math.max(2, pv.ow * 0.9);
-      ctx.strokeStyle = pv.outline; ctx.lineJoin = "round";
-      ctx.strokeText(line, W / 2, y);
-    }
-    ctx.fillStyle = i === 0 && pv.hl ? pv.hl : (pv.color || "#fff");
-    ctx.fillText(line, W / 2, y);
+    ctx.textAlign = "left";
+    chars.forEach((ch, j) => {
+      // 逐字出现：每个字在入场窗口内依次淡入并上移到位
+      const cp = clamp01((enter * (totalChars + 10) - charIdx) / 8);
+      ctx.globalAlpha = alpha * cp;
+      strokeFill(ctx, pv, ch, x, y + (1 - easeOut(cp)) * 12, fill);
+      x += widths[j];
+      charIdx++;
+    });
     ctx.restore();
   });
-  ctx.fillStyle = "rgba(255,255,255,.5)";
-  ctx.font = "12px sans-serif";
-  ctx.fillText(pv.font ? pv.font + (pv.cyr ? "" : "（西里尔回退系统字体）") : "", W / 2, H - 22);
+  ctx.restore();
+}
+
+/* 滚动覆层：整句横向 marquee 无缝循环，底色条带（有 box 参数用其色/透明度）。 */
+function drawScrollFrame(ctx, entry, now) {
+  const pv = entry.pv || {};
+  const W = 360, H = 640;
+  const { fontSize, css } = previewFont(pv);
+  ctx.font = css;
+  ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  const cy = H * Math.min(0.82, Math.max(0.3, pv.posy || 0.62));
+  const bandH = fontSize * 1.32 + 30;
+  ctx.save();
+  ctx.globalAlpha = pv.boxop != null ? Math.max(0.35, pv.boxop / 255) : 0.88;
+  ctx.fillStyle = pv.box || "rgba(10,8,20,.92)";
+  ctx.fillRect(0, cy - bandH / 2, W, bandH);
+  ctx.restore();
+
+  const sep = "  ✦  ";
+  const text = SAMPLES[sampleLangFor(entry)].join(" ");
+  const shown = pv.upper ? text.toUpperCase() : text;
+  const unit = shown + sep;
+  const unitW = ctx.measureText(unit).width;
+  const speed = 75; // px/s
+  const offset = now == null ? 0
+    : ((now / 1000 * speed + hashHue(entry.id) * 3) % unitW + unitW) % unitW;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, cy - bandH / 2, W, bandH); ctx.clip();
+  ctx.shadowColor = "rgba(0,0,0,.55)"; ctx.shadowBlur = 6; ctx.shadowOffsetY = 2;
+  for (let x = -offset; x < W; x += unitW) {
+    strokeFill(ctx, pv, shown, x, cy, pv.color || "#fff");
+    if (pv.hl) strokeFill(ctx, pv, sep, x + ctx.measureText(shown).width, cy, pv.hl);
+  }
+  ctx.restore();
+}
+
+function drawPreview(canvas, entry, now) {
+  const W = 360, H = 640;
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(previewBackground(canvas, entry), 0, 0);
+  const t = REDUCED_MOTION ? null : now;
+  if (entry.pv && entry.pv.scroll) drawScrollFrame(ctx, entry, t);
+  else drawSubtitleFrame(ctx, entry, t);
   canvas.dataset.drawn = "1";
+}
+
+/* ---------- 动画调度：单 rAF 循环，只画视口内卡片 + 详情大预览 ---------- */
+const animCanvases = new Map(); // canvas -> {entry, visible, detail}
+let rafId = null, lastFrameAt = 0;
+function ensureAnimLoop() {
+  if (!rafId && !REDUCED_MOTION) rafId = requestAnimationFrame(animTick);
+}
+function animTick(now) {
+  rafId = null;
+  if (now - lastFrameAt >= 33) { // 约 30fps，够顺滑且省电
+    lastFrameAt = now;
+    let anyVisible = false;
+    for (const [cv, st] of animCanvases) {
+      if (!cv.isConnected) { animCanvases.delete(cv); continue; }
+      if (st.visible || st.detail) { drawPreview(cv, st.entry, now); anyVisible = true; }
+    }
+    if (!anyVisible) return; // 全部离屏则停循环，观察器会再唤醒
+  }
+  ensureAnimLoop();
+}
+function registerAnimCanvas(canvas, entry, detail) {
+  const st = animCanvases.get(canvas) || { entry, visible: false, detail: false };
+  st.entry = entry;
+  if (detail) st.detail = true;
+  animCanvases.set(canvas, st);
+  drawPreview(canvas, entry, performance.now());
+  ensureAnimLoop();
+  return st;
 }
 const canvasObserver = typeof IntersectionObserver !== "undefined"
   ? new IntersectionObserver((entries) => {
       for (const en of entries) {
-        if (!en.isIntersecting) continue;
-        canvasObserver.unobserve(en.target);
         const entry = state.byId.get(en.target.dataset.preview);
-        if (entry && !en.target.dataset.drawn) drawPreview(en.target, entry);
+        if (!entry) continue;
+        const st = registerAnimCanvas(en.target, entry, false);
+        st.visible = en.isIntersecting;
+        if (en.isIntersecting) ensureAnimLoop();
       }
-    }, { rootMargin: "500px" })
+    }, { rootMargin: "120px" })
   : null;
 function observeCanvases(root) {
-  root.querySelectorAll("canvas[data-preview]:not([data-drawn])").forEach((cv) => {
+  root.querySelectorAll("canvas[data-preview]").forEach((cv) => {
+    if (cv.dataset.observed) return;
+    cv.dataset.observed = "1";
     if (canvasObserver) canvasObserver.observe(cv);
-    else { const e = state.byId.get(cv.dataset.preview); if (e) drawPreview(cv, e); }
+    else { const e = state.byId.get(cv.dataset.preview); if (e) registerAnimCanvas(cv, e, false).visible = true; }
   });
 }
 function redrawDrawnCanvases() {
-  document.querySelectorAll("canvas[data-preview][data-drawn]").forEach((cv) => {
-    const entry = state.byId.get(cv.dataset.preview);
-    if (entry) drawPreview(cv, entry);
-  });
-  const detailCv = $("#detail-canvas");
-  if (detailCv && detailCv.dataset.id) {
-    const entry = state.byId.get(detailCv.dataset.id);
-    if (entry) drawPreview(detailCv, entry);
+  for (const [cv, st] of animCanvases) {
+    if (cv.isConnected) drawPreview(cv, st.entry, performance.now());
   }
+  ensureAnimLoop();
 }
 
 /* ---------- 列表 ---------- */
@@ -608,7 +732,7 @@ async function openDetail(entry) {
       <details class="json-view"><summary>完整 JSON</summary><pre>${esc(jsonText)}</pre></details>
     </div>`;
   const cv = $("#detail-canvas");
-  if (cv) drawPreview(cv, entry);
+  if (cv) registerAnimCanvas(cv, entry, true);
   syncComboButtons();
   $("#detail-add-combo").addEventListener("click", () => toggleCombo(entry));
   $("#copy-json").addEventListener("click", async () => {
