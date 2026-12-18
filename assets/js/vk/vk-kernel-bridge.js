@@ -191,7 +191,12 @@ function getPreviewSegments(style, customText = '') {
   }
   const cycleDur = Math.max(1.0, Number(rawCues[rawCues.length - 1]?.end) || 5.0);
   const withWords = proc.srtToSegmentsWithWords(rawCues);
-  const segmented = proc.smartSegmentation(withWords, style, DESIGN_W, cycleDur);
+  // 滚动/多行模式：保留逐行 cue 作为段落。smartSegmentation 会把短行合并成
+  // 一段并折行成一个大连通底框（如俄/乌示例每行 1-3 词时），与原站逐行胶囊不符；
+  // 原站示例每行恰为 max_words_per_segment 词才未被合并。逐行成段后每行独立胶囊。
+  const segmented = isMulti
+    ? withWords
+    : proc.smartSegmentation(withWords, style, DESIGN_W, cycleDur);
   const lt = window.ReelsLocaleText;
   const fullJoined = rawCues.map((c) => c.text).join('');
   const joiner = lt && typeof lt.getJoiner === 'function' ? lt.getJoiner(fullJoined) : ' ';

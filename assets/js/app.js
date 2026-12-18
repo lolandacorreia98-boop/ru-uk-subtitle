@@ -21,6 +21,13 @@ const SAMPLES = {
   ru: ["Господи, храни", "мою семью,", "даруй ей мир.", "Аминь!"],
   uk: ["Господи, бережи", "мою сім'ю,", "даруй їй мир.", "Амінь!"],
 };
+/* 滚动字幕示例：每行 5 词，与原站多行示例同长，逐行胶囊铺满宽度 */
+const SAMPLES_SCROLL = {
+  ru: ["Господи, храни мою семью", "даруй ей мир и покой",
+       "услышь, Господи, молитву", "храни нас в любви Твоей"],
+  uk: ["Господи, бережи мою сім'ю", "даруй їй мир і спокій",
+       "почуй, Господи, молитву", "бережи нас у любові Твоїй"],
+};
 const LANG_LABEL = {
   vi: "vi 越南语", my: "my 缅甸语", tl: "tl 菲律宾语",
   ru: "ru 俄语", uk: "uk 乌克兰语", generic: "通用",
@@ -502,7 +509,9 @@ function drawSubtitleFrame(ctx, entry, now) {
       textShadow(ctx, pv, glowPulse);
       ctx.globalAlpha = wa;
       const base = pv.color || "#fff";
-      let fill = spoken || isActive ? (pv.hl || base) : base;
+      // pv.hl 常为深色（压 hlbg 高亮底用）；无 hlbg 且与底框撞色时不用，避免深字压深底
+      const hlUsable = pv.hl && (!pv.box || Math.abs(colorLuminance(pv.hl) - colorLuminance(pv.box)) > 0.3);
+      let fill = (spoken || isActive) && hlUsable ? pv.hl : base;
       if (isActive && pv.hlbg) fill = base; // 胶囊底上用原文字色，保证对比
       if (typewriter) {
         let x = o.x;
@@ -552,68 +561,69 @@ function drawSubtitleFrame(ctx, entry, now) {
   ctx.restore();
 }
 
-/* 滚动覆层 v3：竖向滚屏卡片（原站形态）——背景卡按 box/brush 参数，
-   多行文案向上滚动，边缘羽化，当前行高亮+光标条，打字机类逐字显现带光标。 */
+/* 滚动字幕/覆层兜底 v4：逐行胶囊（原站形态）——当前行实色胶囊+原文字色，
+   上下行半透明灰胶囊+淡字，逐行滚动推进，无大块底框。
+   注意 pv.hl 是卡拉OK当前词色（常为深色、压在 hlbg 高亮底上），
+   不能拿来当当前行文字色，否则深字压深底看不见。 */
 function drawScrollFrame(ctx, entry, now) {
   const pv = entry.pv || {};
   const W = 360, H = 640;
+  const lang = sampleLangFor(entry);
+  const isSubtitle = entry.k === "subtitle";
+  const baseLines = (isSubtitle ? SAMPLES_SCROLL[lang] : SAMPLES[lang])
+    .map((s) => (pv.upper ? s.toUpperCase() : s));
   const { fontSize, css } = previewFont(pv);
-  let fs = Math.min(fontSize, 34);
+  let fs = Math.min(fontSize, isSubtitle ? 27 : 34);
   ctx.font = css.replace(`${fontSize}px`, `${fs}px`);
-  const scrollMaxW = Math.max(...SAMPLES[sampleLangFor(entry)].map((l) => ctx.measureText(pv.upper ? l.toUpperCase() : l).width));
-  if (scrollMaxW > 252) {
-    fs = Math.max(14, fs * 252 / scrollMaxW);
+  const scrollMaxW = Math.max(...baseLines.map((l) => ctx.measureText(l).width));
+  if (scrollMaxW > 292) {
+    fs = Math.max(13, fs * 292 / scrollMaxW);
     ctx.font = css.replace(`${fontSize}px`, `${fs}px`);
   }
   ctx.textAlign = "left"; ctx.textBaseline = "middle";
   const cy = H * Math.min(0.8, Math.max(0.34, pv.posy || 0.6));
-  const cardX = 22, cardW = W - 44, cardH = 308;
-  const cardY = cy - cardH / 2;
-  if (pv.box) drawBox(ctx, pv, cardX, cardY, cardW, cardH, 1);
-  else {
-    ctx.save();
-    ctx.fillStyle = "rgba(8,6,16,.34)";
-    rr(ctx, cardX, cardY, cardW, cardH, 16); ctx.fill();
-    ctx.restore();
-  }
-  const baseLines = SAMPLES[sampleLangFor(entry)].map((s) => (pv.upper ? s.toUpperCase() : s));
   const lines = [...baseLines, ...baseLines, ...baseLines];
-  const lineH = fs * 1.55;
+  const lineH = fs * 1.95;
   const totalH = lineH * baseLines.length;
-  const speed = 26; // px/s 竖向滚动
+  const speed = 22; // px/s 竖向滚动
   const offset = now == null ? totalH * 0.5
     : ((now / 1000 * speed + hashHue(entry.id) * 2) % totalH + totalH) % totalH;
   const arch = pv.arch || "";
-  ctx.save();
-  rr(ctx, cardX + 2, cardY + 2, cardW - 4, cardH - 4, 14); ctx.clip();
+  const boxColor = pv.box || "#0f172a";
+  const boxLum = colorLuminance(boxColor);
+  const activeText = pv.color && Math.abs(colorLuminance(pv.color) - boxLum) > 0.35
+    ? pv.color : (boxLum > 0.5 ? "#141414" : "#ffffff");
+  const viewH = lineH * 3.4;
   for (let rep = -1; rep <= 1; rep++) {
     lines.forEach((line, i) => {
       const y = cy + (i * lineH - offset) + rep * totalH * 3 - totalH;
-      if (y < cardY - lineH || y > cardY + cardH + lineH) return;
-      const dist = Math.abs(y - cy) / (cardH / 2);
-      const edgeFade = pv.feather ? clamp01(1.15 - dist * 1.15) : clamp01(1.05 - dist);
+      if (y < cy - viewH / 2 - lineH || y > cy + viewH / 2 + lineH) return;
+      const dist = Math.abs(y - cy) / (viewH / 2);
+      const edgeFade = clamp01(1.12 - dist * 1.12);
       const isActive = Math.abs(y - cy) < lineH / 2;
       const lw = ctx.measureText(line).width;
-      const x = pv.align === "left" || /left_apple/.test(arch) ? cardX + 34 : W / 2 - lw / 2;
+      const x = pv.align === "left" || /left_apple/.test(arch) ? 34 : W / 2 - lw / 2;
+      const padX = Math.max(12, fs * 0.55), capH = fs * 1.5;
+      const capX = Math.max(6, x - padX), capW = Math.min(W - 12, lw + padX * 2);
+      const radius = Math.min(capH / 2, pv.radius != null ? pv.radius * 0.36 : capH / 2);
       ctx.save();
-      ctx.globalAlpha = Math.max(0.12, edgeFade);
-      if (isActive && (/capsule|brush_highlighter/.test(arch) || pv.hlbg)) {
-        ctx.fillStyle = pv.hlbg || pv.hl || "#ffd400";
-        rr(ctx, x - 10, y - fs * 0.66, lw + 20, fs * 1.32, fs * 0.4); ctx.fill();
+      ctx.globalAlpha = Math.max(0.1, edgeFade);
+      // 逐行胶囊：当前行实色（box 色+不透明度），非当前行半透明灰
+      if (isActive && pv.box) {
+        drawBox(ctx, pv, capX, y - capH / 2, capW, capH, 1);
+      } else if (isActive) {
+        ctx.fillStyle = hexA(boxColor, 0.93);
+        rr(ctx, capX, y - capH / 2, capW, capH, radius); ctx.fill();
+      } else {
+        ctx.fillStyle = "rgba(125,130,140,.42)";
+        rr(ctx, capX, y - capH / 2, capW, capH, radius); ctx.fill();
       }
-      if (isActive) { // 光标条跟随当前行
-        ctx.fillStyle = pv.twact || pv.hl || "#ffd400";
-        ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 10;
-        rr(ctx, cardX + 12, y - fs * 0.6, 5, fs * 1.2, 2.5); ctx.fill();
-        ctx.shadowBlur = 0;
-        if (/laser|underline/.test(arch) || pv.und) {
-          rr(ctx, x - 4, y + fs * 0.72, lw + 8, 4, 2); ctx.fill();
-        }
+      if (isActive && (/laser|underline/.test(arch) || pv.und)) {
+        ctx.fillStyle = pv.twact || pv.hlbg || "#ffd400";
+        rr(ctx, x - 4, y + fs * 0.72, lw + 8, 4, 2); ctx.fill();
       }
       textShadow(ctx, pv, 0.5);
-      let fill = pv.color || "#fff";
-      if (isActive) fill = pv.twact || pv.hl || fill;
-      if (isActive && (/capsule|brush_highlighter/.test(arch) || pv.hlbg)) fill = pv.color || "#fff";
+      const fill = isActive ? activeText : hexA(activeText, 0.62);
       if (pv.tw && isActive) {
         // 打字机：当前行逐字显现 + 闪烁光标
         const prog = ((now == null ? 0.6 : (now / 2400) % 1) + 1) % 1;
@@ -621,12 +631,12 @@ function drawScrollFrame(ctx, entry, now) {
         const shownN = Math.floor(prog * (chars.length + 4));
         let cx2 = x;
         chars.forEach((ch, j) => {
-          ctx.globalAlpha = Math.max(0.12, edgeFade) * (j < shownN ? 1 : 0.28);
+          ctx.globalAlpha = Math.max(0.1, edgeFade) * (j < shownN ? 1 : 0.28);
           strokeFill(ctx, pv, ch, cx2, y, fill);
           cx2 += ctx.measureText(ch).width;
           if (j === shownN - 1 && pv.twcur && Math.floor((now || 0) / 450) % 2 === 0) {
             ctx.save(); ctx.globalAlpha = 1; ctx.shadowBlur = 0;
-            ctx.fillStyle = pv.twact || pv.hl || "#ffd400";
+            ctx.fillStyle = pv.twact || pv.hlbg || "#ffd400";
             ctx.fillRect(cx2 + 2, y - fs * 0.55, 3.5, fs * 1.1);
             ctx.restore();
           }
@@ -637,7 +647,6 @@ function drawScrollFrame(ctx, entry, now) {
       ctx.restore();
     });
   }
-  ctx.restore();
 }
 
 
@@ -661,7 +670,7 @@ function ensureVk() {
       await loadScriptOnce("assets/js/vk/vk-kernel.bundle.min.js");
       await loadScriptOnce("assets/js/vk/reels-ae-typography.js");
       await loadScriptOnce("assets/js/vk/advent-player.js");
-      vkState.bridge = await import("./assets/js/vk/vk-kernel-bridge.js");
+      vkState.bridge = await import("./assets/js/vk/vk-kernel-bridge.js?v=7");
       if (document.fonts?.load) {
         for (const fam of ["Nunito", "BeVietnamPro-Bold", "Merriweather", "Bad Script", "Lobster", "Roboto Condensed", "Montserrat"]) {
           document.fonts.load(`700 40px '${fam}'`).then(() => redrawDrawnCanvases()).catch(() => {});
@@ -715,7 +724,8 @@ function drawVkPreview(canvas, entry, now) {
   const style = entry._vkStyle;
   if (!vkState.bridge || !style) return false;
   const lang = sampleLangFor(entry);
-  const text = SAMPLES[lang].join("\n");
+  const isScrollSubtitle = entry.k === "subtitle" && entry.pv && entry.pv.scroll;
+  const text = (isScrollSubtitle ? SAMPLES_SCROLL[lang] : SAMPLES[lang]).join("\n");
   const sec = REDUCED_MOTION ? 1.62 : now / 1000 + (hashHue(entry.id) % 11) * 0.23;
   try {
     if (style.engine === "advent-1") {
