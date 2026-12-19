@@ -19,13 +19,13 @@ const LANGUAGE_CATS = ["动态字幕", "滚动字幕覆层"];
 const GENERIC_CATS = ["粒子特效", "动画小元素", "动态边框", "音乐", "节奏特效", "写词母版"];
 const SAMPLES = {
   ru: ["Господи, храни", "мою семью,", "даруй ей мир.", "Аминь!"],
-  uk: ["Господи, бережи", "мою сім'ю,", "даруй їй мир.", "Амінь!"],
+  uk: ["Господи, бережи", "мою сім’ю,", "даруй їй мир.", "Амінь!"],
 };
 /* 滚动字幕示例：每行 5 词，与原站多行示例同长，逐行胶囊铺满宽度 */
 const SAMPLES_SCROLL = {
   ru: ["Господи, храни мою семью", "даруй ей мир и покой",
        "услышь, Господи, молитву", "храни нас в любви Твоей"],
-  uk: ["Господи, бережи мою сім'ю", "даруй їй мир і спокій",
+  uk: ["Господи, бережи мою сім’ю", "даруй їй мир і спокій",
        "почуй, Господи, молитву", "бережи нас у любові Твоїй"],
 };
 const LANG_LABEL = {
@@ -670,14 +670,18 @@ function ensureVk() {
       await loadScriptOnce("assets/js/vk/vk-kernel.bundle.min.js");
       await loadScriptOnce("assets/js/vk/reels-ae-typography.js");
       await loadScriptOnce("assets/js/vk/advent-player.js");
-      vkState.bridge = await import("./assets/js/vk/vk-kernel-bridge.js?v=7");
+      vkState.bridge = await import("./vk/vk-kernel-bridge.js?v=8");
       if (document.fonts?.load) {
         for (const fam of ["Nunito", "BeVietnamPro-Bold", "Merriweather", "Bad Script", "Lobster", "Roboto Condensed", "Montserrat"]) {
           document.fonts.load(`700 40px '${fam}'`).then(() => redrawDrawnCanvases()).catch(() => {});
         }
       }
       redrawDrawnCanvases();
-    })().catch((e) => { vkState.failed = true; console.warn("VideoKit 内核加载失败，预览回退近似渲染", e); });
+    })().catch((e) => {
+      vkState.failed = true;
+      console.warn("VideoKit 内核加载失败，预览暂回退近似渲染，稍后重试", e);
+      setTimeout(() => { vkState.failed = false; vkState.loading = null; ensureVk(); }, 5000);
+    });
   }
   return vkState.loading;
 }
@@ -895,7 +899,7 @@ function cardHtml(it) {
       <button class="play-btn" type="button" title="播放/暂停预览" aria-label="播放预览">▶</button>` : ""}
     </div>`;
   } else if (it.pv) {
-    thumb = `<div class="thumb"><span class="badge">${esc(it.c)}${it.pv.scroll ? " · 滚动" : ""}</span>
+    thumb = `<div class="thumb">
       <span class="badge badge-r">${esc(STAGE_DEFS[stageFor(it)].label)}</span>
       <canvas data-preview="${esc(it.id)}"></canvas></div>`;
   } else {
