@@ -734,7 +734,7 @@ function drawVkPreview(canvas, entry, now) {
   try {
     if (style.engine === "advent-1") {
       if (!window.Advent?.draw) return false;
-      window.Advent.draw(canvas, style, sec, lang, { text, scale: 0.92 });
+      window.Advent.draw(canvas, style, sec, lang, { text });
     } else if (entry.k === "overlay" || entry.c === "滚动字幕覆层") {
       vkState.bridge.drawVkOverlayPreviewFrame(canvas, style, { text }, REDUCED_MOTION ? 2.6 : sec, null);
     } else {
